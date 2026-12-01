@@ -1,5 +1,5 @@
 /**
- * NEXTFOUND – Everytime-inspired design.
+ * NEXTFOUND styles.
  * Mobile-first, red accent, dense list style.
  */
 
@@ -15,8 +15,8 @@
   --color-primary: #e53935;
   --color-primary-hover: #c62828;
   --color-primary-light: #fdecea;
-  --color-student-badge: #059669;
-  --color-student-bg: #ecfdf5;
+  --color-member-badge: #059669;
+  --color-member-bg: #ecfdf5;
 
   --color-success: #1b5e20;
   --color-success-bg: #e8f5e9;
@@ -62,8 +62,8 @@
     --color-primary: #ef5350;
     --color-primary-hover: #e57373;
     --color-primary-light: rgba(239, 83, 80, 0.16);
-    --color-student-badge: #34d399;
-    --color-student-bg: rgba(5, 150, 105, 0.16);
+    --color-member-badge: #34d399;
+    --color-member-bg: rgba(5, 150, 105, 0.16);
 
     --color-success: #34d399;
     --color-success-bg: rgba(27, 94, 32, 0.28);
@@ -96,8 +96,8 @@
   --color-primary: #ef5350;
   --color-primary-hover: #e57373;
   --color-primary-light: rgba(239, 83, 80, 0.16);
-  --color-student-badge: #34d399;
-  --color-student-bg: rgba(5, 150, 105, 0.16);
+  --color-member-badge: #34d399;
+  --color-member-bg: rgba(5, 150, 105, 0.16);
 
   --color-success: #34d399;
   --color-success-bg: rgba(27, 94, 32, 0.28);
@@ -820,28 +820,7 @@ body {
 }
 .login-card .login-sub { font-size: 0.85rem; color: var(--color-text-muted); margin: 0 0 1.5rem; }
 
-.ms-signin-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  min-width: 220px;
-  background: #2f2f2f !important;
-  border: 1px solid #2f2f2f !important;
-}
-.ms-signin-btn:hover { background: #3f3f3f !important; border-color: #3f3f3f !important; }
-
-.google-signin-wrap { margin-top: 0.5rem; }
-.ms-signin-btn .ms-icon::before {
-  content: "";
-  display: inline-block;
-  width: 18px;
-  height: 18px;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 21 21'%3E%3Cpath fill='%23f35325' d='M1 1h9v9H1z'/%3E%3Cpath fill='%2381bc01' d='M11 1h9v9h-9z'/%3E%3Cpath fill='%2305a6f0' d='M1 11h9v9H1z'/%3E%3Cpath fill='%23ffba08' d='M11 11h9v9h-9z'/%3E%3C/svg%3E") no-repeat center;
-}
-
-/* ── Banners / badges ───────────────────────────────────────────────────── */
-.verification-pending-banner {
+.account-status-banner {
   padding: 0.6rem 1rem;
   background: var(--color-warning-bg);
   border-left: 3px solid var(--color-warning-border);
@@ -850,7 +829,7 @@ body {
   border-radius: var(--radius);
 }
 
-.verification-badge {
+.status-badge {
   display: inline-block;
   padding: 0.15rem 0.55rem;
   border-radius: 2px;
@@ -861,20 +840,20 @@ body {
 .badge-approved { background: var(--color-success-bg); color: var(--color-success); }
 .badge-rejected { background: var(--color-error-bg); color: var(--color-error); }
 
-.student-only-badge {
+.members-only-badge {
   font-size: 0.65rem;
   padding: 0.1rem 0.4rem;
-  background: var(--color-student-bg);
-  color: var(--color-student-badge);
+  background: var(--color-member-bg);
+  color: var(--color-member-badge);
   border-radius: 2px;
   font-weight: 700;
 }
 
-.student-only-notice {
+.members-only-notice {
   padding: 0.6rem 1rem;
-  background: var(--color-student-bg);
-  border-left: 3px solid var(--color-student-badge);
-  color: var(--color-student-badge);
+  background: var(--color-member-bg);
+  border-left: 3px solid var(--color-member-badge);
+  color: var(--color-member-badge);
   font-size: 0.85rem;
   margin-bottom: 0.75rem;
   border-radius: var(--radius);
@@ -1118,13 +1097,13 @@ body {
   padding: 0.1rem 0.55rem;
 }
 
-.teacher-chip-row {
+.mentor-chip-row {
   display: flex;
   flex-wrap: wrap;
   gap: 0.4rem;
   margin-bottom: 0.75rem;
 }
-.teacher-chip {
+.mentor-chip {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
@@ -1135,7 +1114,7 @@ body {
   border-radius: 999px;
   padding: 0.2rem 0.3rem 0.2rem 0.65rem;
 }
-.teacher-chip-remove {
+.mentor-chip-remove {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1151,9 +1130,9 @@ body {
   cursor: pointer;
   transition: background var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
 }
-.teacher-chip-remove:hover { background: var(--color-error-bg); color: var(--color-error); }
+.mentor-chip-remove:hover { background: var(--color-error-bg); color: var(--color-error); }
 
-.teacher-assign-row {
+.mentor-assign-row {
   display: flex;
   gap: 0.4rem;
   align-items: center;
@@ -1216,12 +1195,9 @@ body {
   .home-layout { grid-template-columns: 260px 1fr; }
 }
 
-.schedule-table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
-.schedule-table td { padding: 0.3rem 0; border-bottom: 1px solid var(--color-border); }
-.schedule-table td:first-child { width: 2.5rem; color: var(--color-text-muted); font-size: 0.8rem; }
+.pitch-checklist { margin: 0; padding-left: 1.2rem; font-size: 0.875rem; }
+.pitch-checklist li { padding: 0.3rem 0; }
 
-.upcoming-events { margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px solid var(--color-border); }
-.upcoming-item { font-size: 0.8rem; color: var(--color-text-muted); padding: 0.2rem 0; }
 
 /* ── Muted / misc ───────────────────────────────────────────────────────── */
 .muted { color: var(--color-text-muted); font-size: 0.875rem; margin: 0; }
@@ -1304,3 +1280,10 @@ body {
   .navbar-user { display: none; }
   .navbar-right { gap: 0.35rem; }
 }
+
+.privacy-note { margin: 0.4rem 0 0; font-size: 0.75rem; color: var(--color-text-muted); }
+
+.space-list { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.home-layout > * { min-width: 0; }
+/* In the stacked mobile layout, keep the main column within the screen. */
+.layout-main { width: 100%; }

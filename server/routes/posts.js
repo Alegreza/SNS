@@ -2,78 +2,65 @@ const express = require("express");
 const router = express.Router();
 const { pool, query, queryOne } = require("../db");
 const { auth } = require("../middleware/auth");
+const { activeUser } = require("../middleware/activeUser");
 const { sanitizeText } = require("../sanitize");
+const { MEMBERS_ONLY_SECTIONS, parseSpaceRow, findAccessibleBoard } = require("../boards");
+const { publicView, adminView } = require("../visibility");
+const { LIMITS, toInt, toId } = require("../validate");
+const { getClientIp } = require("../clientIp");
 
-const SECTIONS = ["Announcements & Assignments", "Questions", "Anonymous / Vent"];
-const STUDENT_ONLY_SECTIONS = ["Anonymous / Vent"];
-
-// Reveal real author + IP only to admins
-function sanitizePost(p, userRole) {
-  if (!p.is_anonymous || userRole === "admin") return p;
-  return { ...p, author_name: "Anonymous", author_id: null, author_ip: null };
+function present(rows, user) {
+  return user.role === "admin" ? adminView(rows) : rows.map(publicView);
 }
 
-// spaces.sections is stored as a JSON-stringified array (or NULL for the app defaults)
-function parseSpaceRow(row) {
-  let sections = null;
-  if (row.sections) {
-    try { sections = JSON.parse(row.sections); } catch (e) { sections = null; }
+// Boards listed for this user: mentors see assigned boards, everyone else sees all.
+function listBoards(user) {
+  if (user.role === "mentor") {
+    return query(
+      `SELECT s.* FROM spaces s
+       INNER JOIN user_spaces us ON us.space_id = s.id
+       WHERE us.user_id = $1 AND NOT s.archived
+       ORDER BY s.type, s.name`,
+      [user.id]
+    );
   }
-  return { ...row, sections: sections && sections.length ? sections : SECTIONS };
+  return query("SELECT * FROM spaces WHERE NOT archived ORDER BY type, name");
 }
 
 // GET /api/spaces
 router.get("/spaces", auth, async (req, res) => {
   try {
-    let rows;
-    if (req.user.role === "admin") {
-      rows = await query("SELECT * FROM spaces ORDER BY type, name");
-    } else if (req.user.role === "teacher") {
-      // Teachers see spaces explicitly assigned to them
-      rows = await query(
-        `SELECT s.* FROM spaces s
-         INNER JOIN user_spaces us ON us.space_id = s.id
-         WHERE us.user_id = $1
-         ORDER BY s.type, s.name`,
-        [req.user.id]
-      );
-    } else {
-      // Students: their grade's class/subject spaces + all clubs
-      rows = await query(
-        `SELECT * FROM spaces
-         WHERE type = 'club'
-            OR (type IN ('class','subject') AND grade = $1)
-         ORDER BY type, name`,
-        [req.user.grade]
-      );
-    }
+    const rows = await listBoards(req.user);
     res.json(rows.map(parseSpaceRow));
   } catch (e) {
     req.log && req.log.error(e);
-    res.status(500).json({ error: "Failed to load spaces" });
+    res.status(500).json({ error: "Failed to load boards" });
   }
 });
 
 // GET /api/posts?spaceId=&section=&limit=&offset=
 router.get("/posts", auth, async (req, res) => {
   try {
-    const { spaceId, section, limit = 30, offset = 0 } = req.query;
+    const { spaceId, section } = req.query;
     if (!spaceId) return res.status(400).json({ error: "spaceId required" });
+    if (!(await findAccessibleBoard(req.user, String(spaceId)))) {
+      return res.status(404).json({ error: "Board not found" });
+    }
 
     let sql = "SELECT * FROM posts WHERE space_id = $1";
-    const params = [spaceId];
+    const params = [String(spaceId)];
 
     if (section) {
-      params.push(section);
+      params.push(String(section));
       sql += ` AND section = $${params.length}`;
     }
 
-    params.push(Number(limit));
-    params.push(Number(offset));
+    params.push(toInt(req.query.limit, 30, 1, 100));
+    params.push(toInt(req.query.offset, 0, 0, 100000));
     sql += ` ORDER BY created_at DESC LIMIT $${params.length - 1} OFFSET $${params.length}`;
 
     const posts = await query(sql, params);
-    res.json(posts.map((p) => sanitizePost(p, req.user.role)));
+    res.json(await present(posts, req.user));
   } catch (e) {
     req.log && req.log.error(e);
     res.status(500).json({ error: "Failed to load posts" });
@@ -83,33 +70,14 @@ router.get("/posts", auth, async (req, res) => {
 // GET /api/posts/feed
 router.get("/posts/feed", auth, async (req, res) => {
   try {
-    let spaceIds;
-    if (req.user.role === "admin") {
-      const rows = await query("SELECT id FROM spaces");
-      spaceIds = rows.map((r) => r.id);
-    } else if (req.user.role === "teacher") {
-      const rows = await query(
-        "SELECT space_id AS id FROM user_spaces WHERE user_id = $1",
-        [req.user.id]
-      );
-      spaceIds = rows.map((r) => r.id);
-    } else {
-      const rows = await query(
-        `SELECT id FROM spaces WHERE type = 'club' OR (type IN ('class','subject') AND grade = $1)`,
-        [req.user.grade]
-      );
-      spaceIds = rows.map((r) => r.id);
-    }
-
+    const spaceIds = (await listBoards(req.user)).map((s) => s.id);
     if (!spaceIds.length) return res.json([]);
 
-    const placeholders = spaceIds.map((_, i) => `$${i + 1}`).join(",");
     const posts = await query(
-      `SELECT * FROM posts WHERE space_id IN (${placeholders}) ORDER BY created_at DESC LIMIT 20`,
-      spaceIds
+      "SELECT * FROM posts WHERE space_id = ANY($1::text[]) ORDER BY created_at DESC LIMIT 20",
+      [spaceIds]
     );
-
-    res.json(posts.map((p) => sanitizePost(p, req.user.role)));
+    res.json(await present(posts, req.user));
   } catch (e) {
     req.log && req.log.error(e);
     res.status(500).json({ error: "Failed to load feed" });
@@ -117,7 +85,7 @@ router.get("/posts/feed", auth, async (req, res) => {
 });
 
 // POST /api/posts
-router.post("/posts", auth, async (req, res) => {
+router.post("/posts", auth, activeUser, async (req, res) => {
   try {
     const { spaceId, section, isAnonymous } = req.body;
     const title = sanitizeText(req.body.title);
@@ -126,31 +94,32 @@ router.post("/posts", auth, async (req, res) => {
     if (!spaceId || !section || !title || !content) {
       return res.status(400).json({ error: "spaceId, section, title, content required" });
     }
+    if (title.length > LIMITS.title || content.length > LIMITS.content) {
+      return res.status(400).json({ error: `Title is limited to ${LIMITS.title} characters and content to ${LIMITS.content}` });
+    }
 
-    const spaceRow = await queryOne("SELECT * FROM spaces WHERE id = $1", [spaceId]);
-    if (!spaceRow) return res.status(404).json({ error: "Space not found" });
-    const space = parseSpaceRow(spaceRow);
+    const board = await findAccessibleBoard(req.user, String(spaceId));
+    if (!board) return res.status(404).json({ error: "Board not found" });
 
-    if (!space.sections.includes(section)) {
+    if (!parseSpaceRow(board).sections.includes(section)) {
       return res.status(400).json({ error: "Invalid section" });
     }
-    if (STUDENT_ONLY_SECTIONS.includes(section) && req.user.role === "teacher") {
-      return res.status(403).json({ error: "Teachers cannot post in this section" });
+    if (MEMBERS_ONLY_SECTIONS.includes(section) && req.user.role === "mentor") {
+      return res.status(403).json({ error: "Mentors cannot post in this section" });
     }
 
     const anonymous = isAnonymous ? 1 : 0;
     const authorName = isAnonymous ? "Anonymous" : req.user.name;
-    const clientIp = req.clientIp || req.ip;
 
     const result = await pool.query(
       `INSERT INTO posts (space_id, section, title, content, author_id, author_name, author_role, is_anonymous, author_ip)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
-      [spaceId, section, title, content, req.user.id, authorName, req.user.role, anonymous, clientIp]
+      [board.id, section, title, content, req.user.id, authorName, req.user.role, anonymous, getClientIp(req)]
     );
-    const post = result.rows[0];
 
-    req.log && req.log.info({ event: "post_created", postId: post.id, userId: req.user.id, spaceId, section, isAnonymous: anonymous });
-    res.status(201).json(sanitizePost(post, req.user.role));
+    req.log && req.log.info({ event: "post_created", postId: result.rows[0].id, userId: req.user.id, spaceId: board.id, section, isAnonymous: anonymous });
+    const [post] = await present(result.rows, req.user);
+    res.status(201).json(post);
   } catch (e) {
     req.log && req.log.error(e);
     res.status(500).json({ error: "Failed to create post" });
@@ -160,15 +129,16 @@ router.post("/posts", auth, async (req, res) => {
 // DELETE /api/posts/:id
 router.delete("/posts/:id", auth, async (req, res) => {
   try {
-    const post = await queryOne("SELECT * FROM posts WHERE id = $1", [req.params.id]);
+    const postId = toId(req.params.id);
+    const post = postId && await queryOne("SELECT * FROM posts WHERE id = $1", [postId]);
     if (!post) return res.status(404).json({ error: "Post not found" });
 
     if (post.author_id !== req.user.id && req.user.role !== "admin") {
       return res.status(403).json({ error: "Not authorized" });
     }
 
-    await pool.query("DELETE FROM posts WHERE id = $1", [req.params.id]);
-    req.log && req.log.info({ event: "post_deleted", postId: Number(req.params.id), byUserId: req.user.id });
+    await pool.query("DELETE FROM posts WHERE id = $1", [postId]);
+    req.log && req.log.info({ event: "post_deleted", postId, byUserId: req.user.id });
     res.json({ ok: true });
   } catch (e) {
     req.log && req.log.error(e);

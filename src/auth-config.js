@@ -1,5 +1,5 @@
 /**
- * Auth config: Google Client ID, admin email for manual verification.
+ * Auth config: Google Client ID.
  *
  * HOW TO ENABLE GOOGLE SIGN-IN:
  * 1. Go to https://console.cloud.google.com/ → APIs & Services → Credentials
@@ -10,6 +10,5 @@
  * 6. Paste it below AND set GOOGLE_CLIENT_ID= in your server .env file (must match)
  */
 window.AUTH_CONFIG = {
-  adminEmail: "mkim28@cranbrook.edu",
   googleClientId: "634106727168-rsfglc38fmmigqvrkb79m910s57oe71f.apps.googleusercontent.com"
 };

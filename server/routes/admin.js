@@ -1,5 +1,5 @@
 /**
- * Admin routes: user management, post oversight, space-teacher assignment.
+ * Admin routes: user management, post oversight, board-mentor assignment.
  * All routes require admin role.
  */
 
@@ -9,8 +9,14 @@ const { pool, query, queryOne } = require("../db");
 const { auth } = require("../middleware/auth");
 const { adminAuth } = require("../middleware/adminAuth");
 const { sanitizeText } = require("../sanitize");
+const { DEFAULT_SECTIONS, BOARD_TYPES, parseSpaceRow } = require("../boards");
+const { adminView } = require("../visibility");
+const { LIMITS, toInt, toId } = require("../validate");
 
 router.use(auth, adminAuth);
+
+router.param("id", (req, res, next, value) => (toId(value) ? next() : res.status(404).json({ error: "Not found" })));
+router.param("userId", (req, res, next, value) => (toId(value) ? next() : res.status(404).json({ error: "Not found" })));
 
 // ── Users ──────────────────────────────────────────────────────────────────
 
@@ -19,8 +25,7 @@ router.get("/users", async (req, res) => {
   try {
     const { status = "all" } = req.query;
     let sql = `
-      SELECT id, email, username, name, role, grade,
-             verification_method, verification_status, created_at
+      SELECT id, email, username, name, role, verification_status, created_at
       FROM users
     `;
     const params = [];
@@ -44,6 +49,9 @@ router.patch("/users/:id/verify", async (req, res) => {
       return res.status(400).json({ error: "status must be 'approved' or 'rejected'" });
     }
 
+    if (Number(req.params.id) === req.user.id) {
+      return res.status(400).json({ error: "You cannot change your own account status" });
+    }
     const user = await queryOne("SELECT id, email FROM users WHERE id = $1", [req.params.id]);
     if (!user) return res.status(404).json({ error: "User not found" });
 
@@ -59,35 +67,24 @@ router.patch("/users/:id/verify", async (req, res) => {
   }
 });
 
-// PATCH /api/admin/users/:id — edit role and/or grade
+// PATCH /api/admin/users/:id — edit role
 router.patch("/users/:id", async (req, res) => {
   try {
-    const { role, grade } = req.body;
-    const validRoles = ["student", "teacher", "admin"];
-    if (role !== undefined && !validRoles.includes(role)) {
+    const { role } = req.body;
+    const validRoles = ["member", "mentor", "admin"];
+    if (!validRoles.includes(role)) {
       return res.status(400).json({ error: "role must be one of: " + validRoles.join(", ") });
     }
-    const validGrades = ["9", "10", "11", "12"];
-    if (grade !== undefined && grade !== null && grade !== "" && !validGrades.includes(String(grade))) {
-      return res.status(400).json({ error: "grade must be one of: " + validGrades.join(", ") });
-    }
 
+    if (Number(req.params.id) === req.user.id && role !== "admin") {
+      return res.status(400).json({ error: "You cannot remove your own admin role" });
+    }
     const user = await queryOne("SELECT id FROM users WHERE id = $1", [req.params.id]);
     if (!user) return res.status(404).json({ error: "User not found" });
 
-    const fields = [];
-    const params = [];
-    if (role !== undefined) { params.push(role); fields.push(`role = $${params.length}`); }
-    if (grade !== undefined) { params.push(grade || null); fields.push(`grade = $${params.length}`); }
-    if (!fields.length) return res.status(400).json({ error: "Nothing to update" });
-
-    params.push(req.params.id);
-    await pool.query(
-      `UPDATE users SET ${fields.join(", ")}, updated_at = NOW() WHERE id = $${params.length}`,
-      params
-    );
-    req.log && req.log.info({ event: "admin_edit_user", targetUserId: Number(req.params.id), role, grade, byAdminId: req.user.id });
-    res.json({ ok: true, id: Number(req.params.id), role, grade });
+    await pool.query("UPDATE users SET role = $1, updated_at = NOW() WHERE id = $2", [role, req.params.id]);
+    req.log && req.log.info({ event: "admin_edit_user", targetUserId: Number(req.params.id), role, byAdminId: req.user.id });
+    res.json({ ok: true, id: Number(req.params.id), role });
   } catch (e) {
     req.log && req.log.error(e);
     res.status(500).json({ error: "Failed to update user" });
@@ -99,7 +96,7 @@ router.patch("/users/:id", async (req, res) => {
 // GET /api/admin/posts?spaceId=&section=&limit=&offset=
 router.get("/posts", async (req, res) => {
   try {
-    const { spaceId, section, limit = 50, offset = 0 } = req.query;
+    const { spaceId, section } = req.query;
     let sql = "SELECT * FROM posts";
     const params = [];
 
@@ -115,12 +112,12 @@ router.get("/posts", async (req, res) => {
       sql += ` WHERE section = $${params.length}`;
     }
 
-    params.push(Number(limit));
-    params.push(Number(offset));
+    params.push(toInt(req.query.limit, 50, 1, 200));
+    params.push(toInt(req.query.offset, 0, 0, 100000));
     sql += ` ORDER BY created_at DESC LIMIT $${params.length - 1} OFFSET $${params.length}`;
 
     // Admin gets full data including real author + IP for anonymous posts
-    res.json(await query(sql, params));
+    res.json(await adminView(await query(sql, params)));
   } catch (e) {
     req.log && req.log.error(e);
     res.status(500).json({ error: "Failed to load posts" });
@@ -142,39 +139,28 @@ router.delete("/posts/:id", async (req, res) => {
   }
 });
 
-// ── Space-Teacher Assignment ───────────────────────────────────────────────
-
-const DEFAULT_SECTIONS = ["Announcements & Assignments", "Questions", "Anonymous / Vent"];
-
-// spaces.sections is stored as a JSON-stringified array (or NULL for the app defaults)
-function parseSpaceRow(row) {
-  let sections = null;
-  if (row.sections) {
-    try { sections = JSON.parse(row.sections); } catch (e) { sections = null; }
-  }
-  return { ...row, sections: sections && sections.length ? sections : DEFAULT_SECTIONS };
-}
+// ── Board-Mentor Assignment ────────────────────────────────────────────────
 
 function slugifyBoardName(name) {
   return String(name).toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "board";
 }
 
-// GET /api/admin/spaces — all spaces with assigned teacher list
+// GET /api/admin/spaces — all boards with assigned mentor list
 router.get("/spaces", async (req, res) => {
   try {
-    const spaces = await query("SELECT * FROM spaces ORDER BY type, name");
+    const spaces = await query("SELECT * FROM spaces WHERE NOT archived ORDER BY type, name");
     const assignments = await query(
       `SELECT us.space_id, u.id, u.name, u.email
        FROM user_spaces us
        JOIN users u ON u.id = us.user_id
-       WHERE u.role = 'teacher'`
+       WHERE u.role = 'mentor'`
     );
     const bySpace = {};
     assignments.forEach((a) => {
       if (!bySpace[a.space_id]) bySpace[a.space_id] = [];
       bySpace[a.space_id].push({ id: a.id, name: a.name, email: a.email });
     });
-    res.json(spaces.map((s) => ({ ...parseSpaceRow(s), teachers: bySpace[s.id] || [] })));
+    res.json(spaces.map((s) => ({ ...parseSpaceRow(s), mentors: bySpace[s.id] || [] })));
   } catch (e) {
     req.log && req.log.error(e);
     res.status(500).json({ error: "Failed to load spaces" });
@@ -184,18 +170,13 @@ router.get("/spaces", async (req, res) => {
 // POST /api/admin/spaces — create a new board, optionally with custom categories
 router.post("/spaces", async (req, res) => {
   try {
-    const { name, type, grade, sections, postTemplate } = req.body;
+    const { name, type, sections, postTemplate } = req.body;
     if (!name || !String(name).trim()) return res.status(400).json({ error: "name is required" });
-    if (!["class", "subject", "club"].includes(type)) {
-      return res.status(400).json({ error: "type must be one of: class, subject, club" });
+    if (String(name).trim().length > LIMITS.name) {
+      return res.status(400).json({ error: `name is limited to ${LIMITS.name} characters` });
     }
-
-    let gradeVal = null;
-    if (type === "class" || type === "subject") {
-      if (!["9", "10", "11", "12"].includes(String(grade))) {
-        return res.status(400).json({ error: "grade must be one of: 9, 10, 11, 12 for class/subject boards" });
-      }
-      gradeVal = String(grade);
+    if (!BOARD_TYPES.includes(type)) {
+      return res.status(400).json({ error: "type must be one of: " + BOARD_TYPES.join(", ") });
     }
 
     let cleanedSections = null;
@@ -216,11 +197,11 @@ router.post("/spaces", async (req, res) => {
     }
 
     await pool.query(
-      "INSERT INTO spaces (id, type, name, grade, sections, post_template) VALUES ($1, $2, $3, $4, $5, $6)",
-      [id, type, trimmedName, gradeVal, sectionsVal, templateVal]
+      "INSERT INTO spaces (id, type, name, sections, post_template) VALUES ($1, $2, $3, $4, $5)",
+      [id, type, trimmedName, sectionsVal, templateVal]
     );
-    req.log && req.log.info({ event: "admin_create_space", spaceId: id, type, grade: gradeVal, byAdminId: req.user.id });
-    res.status(201).json({ id, type, name: trimmedName, grade: gradeVal, sections: cleanedSections || DEFAULT_SECTIONS, post_template: templateVal, teachers: [] });
+    req.log && req.log.info({ event: "admin_create_space", spaceId: id, type, byAdminId: req.user.id });
+    res.status(201).json({ id, type, name: trimmedName, sections: cleanedSections || DEFAULT_SECTIONS, post_template: templateVal, mentors: [] });
   } catch (e) {
     req.log && req.log.error(e);
     res.status(500).json({ error: "Failed to create board" });
@@ -246,39 +227,39 @@ router.patch("/spaces/:spaceId/template", async (req, res) => {
   }
 });
 
-// PUT /api/admin/spaces/:spaceId/teachers/:userId — assign teacher
-router.put("/spaces/:spaceId/teachers/:userId", async (req, res) => {
+// PUT /api/admin/spaces/:spaceId/mentors/:userId — assign mentor
+router.put("/spaces/:spaceId/mentors/:userId", async (req, res) => {
   try {
     const { spaceId, userId } = req.params;
     const user = await queryOne("SELECT id, role FROM users WHERE id = $1", [userId]);
     if (!user) return res.status(404).json({ error: "User not found" });
-    if (user.role !== "teacher") return res.status(400).json({ error: "User is not a teacher" });
+    if (user.role !== "mentor") return res.status(400).json({ error: "User is not a mentor" });
 
     await pool.query(
       "INSERT INTO user_spaces (user_id, space_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
       [userId, spaceId]
     );
-    req.log && req.log.info({ event: "admin_assign_teacher", userId: Number(userId), spaceId, byAdminId: req.user.id });
+    req.log && req.log.info({ event: "admin_assign_mentor", userId: Number(userId), spaceId, byAdminId: req.user.id });
     res.json({ ok: true });
   } catch (e) {
     req.log && req.log.error(e);
-    res.status(500).json({ error: "Failed to assign teacher" });
+    res.status(500).json({ error: "Failed to assign mentor" });
   }
 });
 
-// DELETE /api/admin/spaces/:spaceId/teachers/:userId — remove teacher
-router.delete("/spaces/:spaceId/teachers/:userId", async (req, res) => {
+// DELETE /api/admin/spaces/:spaceId/mentors/:userId — remove mentor
+router.delete("/spaces/:spaceId/mentors/:userId", async (req, res) => {
   try {
     const { spaceId, userId } = req.params;
     await pool.query(
       "DELETE FROM user_spaces WHERE user_id = $1 AND space_id = $2",
       [userId, spaceId]
     );
-    req.log && req.log.info({ event: "admin_remove_teacher", userId: Number(userId), spaceId, byAdminId: req.user.id });
+    req.log && req.log.info({ event: "admin_remove_mentor", userId: Number(userId), spaceId, byAdminId: req.user.id });
     res.json({ ok: true });
   } catch (e) {
     req.log && req.log.error(e);
-    res.status(500).json({ error: "Failed to remove teacher" });
+    res.status(500).json({ error: "Failed to remove mentor" });
   }
 });
 

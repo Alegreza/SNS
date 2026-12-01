@@ -30,3 +30,6 @@ build/
 
 # Human-only session logs (may contain internal security details) — never commit
 SESSION_LOG_*.md
+
+# Local task list (not for the public repository)
+TODO.md

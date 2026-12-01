@@ -1,33 +1,34 @@
-# NEXTFOUND – Cranbrook School SNS
+# NEXTFOUND
 
-A closed, school-only SNS for high school (grades 9–12), live at [cksns.live](https://cksns.live). Sign up with **email** or **username**, plus **Google** or **Microsoft**. School verification: manual (contact admin) or student ID upload. Class/subject boards (per grade) and clubs, each with Announcements & Assignments / Questions / Anonymous & Vent sections — admins can also create boards with fully custom categories.
+A community website for proposing business ideas and getting feedback on them. Sign up with **email** or **username**, or with **Google**. Post ideas to boards, comment on them, and get notified when someone responds. Ideas and comments can be posted anonymously.
 
-Everytime (Korean university SNS)-inspired design: dense list-style feed, red accent, light/dark mode with a manual toggle and a per-user accent color picker.
+Dense list-style feed, light/dark mode with a manual toggle, and a per-user accent color picker.
 
 ## Quick start (local)
 
 ```bash
 npm run install:server
+cp server/.env.example server/.env   # then fill in DATABASE_URL and JWT_SECRET
 npm start
 ```
 
-Open `http://localhost:3000`. Copy `server/.env.example` to `server/.env` first and fill in `DATABASE_URL` (a Postgres connection string — see below) and `JWT_SECRET`.
+Open `http://localhost:3000`. The schema, migrations and default boards in `server/db.js` are applied automatically on boot.
 
-There is no default admin account seeded with a known password — the first admin must be created directly in the database (or by promoting an existing verified user's `role` column to `'admin'`).
+A local PostgreSQL works if the connection string ends in `?sslmode=disable`.
 
-## Database
+### Admin account
 
-**PostgreSQL, hosted on Supabase** — not the `render.yaml`-declared Render Postgres block, which is unused. `DATABASE_URL` is set directly in Render's dashboard env vars, pointing at the Supabase connection string. Local dev needs any reachable Postgres instance (Supabase, a local install, whatever) — the schema/migrations in `server/db.js` run automatically on boot.
+A database without an admin gets an `admin` / `admin` account, and the server logs a warning while that password is in use. Set `ADMIN_PASSWORD` (12+ characters) before the first boot to use a different one. An existing admin keeps its password. There is no change-password screen yet.
 
 ## Deployment (Render)
 
-Already deployed and connected to GitHub — pushing to `main` auto-deploys to [cksns.live](https://cksns.live).
+The Render web service is connected to GitHub, so **pushing to `main` deploys automatically**. The current domain is `cksns.live`.
 
 - **Build command:** `npm run install:server`
 - **Start command:** `npm start`
-- Env vars (set in Render's dashboard, not `render.yaml`): `DATABASE_URL`, `JWT_SECRET`, `GOOGLE_CLIENT_ID`, `MICROSOFT_CLIENT_ID`
+- Env vars (set in Render's dashboard): `NODE_ENV=production`, `DATABASE_URL`, `JWT_SECRET`, `GOOGLE_CLIENT_ID`
 
-**Known limitation:** the Render web service is on the free tier, which spins down after ~15 minutes of inactivity and cold-starts on the next request. The Postgres pool has a 10s connection timeout so a slow/unreachable database now fails fast instead of hanging the whole server — but the underlying spin-down behavior itself only goes away on a paid Render plan.
+The database is PostgreSQL on Supabase, not the Render database declared in `render.yaml`.
 
 ## Config
 
@@ -35,30 +36,26 @@ Already deployed and connected to GitHub — pushing to `main` auto-deploys to [
 |---|---|
 | `PORT` | Server port (default 3000) |
 | `DATABASE_URL` | Postgres connection string (required) |
-| `JWT_SECRET` | Secret for JWT (required in production — server refuses to boot without one) |
-| `GOOGLE_CLIENT_ID` | Google OAuth (optional — must match `src/auth-config.js`) |
-| `MICROSOFT_CLIENT_ID` | Microsoft OAuth (optional — must match `src/msal-config.js`) |
-| `ADMIN_EMAIL` | Contact email shown to new users for manual verification |
-
-## Security
-
-- All post/comment content is sanitized server-side (`server/sanitize.js`, strips all HTML — this app has no rich-text support, so anything surviving would just show as literal tag text)
-- CSP headers via `helmet` (see `server/index.js` for the exact allowlist — Google Sign-In and Microsoft MSAL script/style/frame origins are explicitly permitted)
-- `author_ip` is stored on every post/comment and is admin-only — never exposed to other users, including on anonymous posts
-- Self-signup is restricted to `student`/`teacher` roles at the app layer (`SELF_SIGNUP_ROLES` in `server/routes/auth.js`) — the DB's own `CHECK` constraint permits `'admin'`, so this allowlist is the only thing preventing self-registered admin accounts
+| `JWT_SECRET` | Secret for JWT (required in production) |
+| `JWT_EXPIRES_IN` | Token lifetime (default `30d`) |
+| `GOOGLE_CLIENT_ID` | Google OAuth (optional, must match `src/auth-config.js`) |
+| `ADMIN_PASSWORD` | Creates the admin account when none exists (12+ characters) |
 
 ## Project layout
 
 ```
 ├── server/
-│   ├── index.js        # Express app, CSP/security headers, CORS, rate limiting
+│   ├── index.js         # Express app, security headers, CORS, rate limiting
 │   ├── config.js        # Config from env
-│   ├── db.js            # Postgres schema + migrations + seeding
-│   ├── sanitize.js       # Server-side content sanitization (DOMPurify)
-│   ├── routes/           # API routes (auth, posts, comments, admin, notifications)
-│   └── middleware/       # Auth + admin-auth middleware
-├── src/                  # Frontend (app.js, styles.css, theme-init.js, config files)
+│   ├── db.js            # Postgres schema, migrations, seeding
+│   ├── boards.js        # Board types, default sections, access rules
+│   ├── visibility.js    # What each viewer can see about authors
+│   ├── validate.js      # Input limits
+│   ├── clientIp.js      # Visitor IP resolution
+│   ├── sanitize.js      # Server-side content sanitization (DOMPurify)
+│   ├── routes/          # auth, posts, comments, admin, notifications
+│   └── middleware/      # auth, adminAuth, activeUser
+├── src/                 # Frontend (app.js, styles.css, theme-init.js, config files)
 ├── index.html
-├── render.yaml           # Render deployment (databases: block is unused, see above)
-└── .gitignore
+└── render.yaml
 ```

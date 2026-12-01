@@ -1,5 +1,5 @@
 /**
- * School-private SNS – Single-file app for file:// compatibility.
+ * NEXTFOUND – business idea proposal community. Single-file app for file:// compatibility.
  * No ES modules: works when opening index.html directly.
  */
 
@@ -11,7 +11,6 @@
     isAuthenticated: false,
     name: "",
     role: null,
-    grade: "",
     email: "",
     username: "",
     verification_status: ""
@@ -41,7 +40,6 @@
     userState.isAuthenticated = true;
     userState.name = u.name || "";
     userState.role = u.role || null;
-    userState.grade = u.grade || "";
     userState.email = u.email || "";
     userState.username = u.username || "";
     userState.verification_status = u.verification_status || "";
@@ -62,13 +60,16 @@
     });
   }
 
+  const ANONYMOUS_SECTION = "Anonymous Ideas";
+  const FEEDBACK_SECTION = "Feedback & Questions";
+
   const SECTION_CONFIG = {
-    "Announcements & Assignments": { studentOnly: false },
-    "Questions": { studentOnly: false },
-    "Anonymous / Vent": { studentOnly: true }
+    "Idea Pitches": { membersOnly: false },
+    "Feedback & Questions": { membersOnly: false },
+    "Anonymous Ideas": { membersOnly: true }
   };
 
-  const ALL_SECTIONS = ["Announcements & Assignments", "Questions", "Anonymous / Vent"];
+  const ALL_SECTIONS = ["Idea Pitches", FEEDBACK_SECTION, ANONYMOUS_SECTION];
 
   // Cache loaded from API
   let spaces = [];
@@ -107,27 +108,13 @@
       title: p.title,
       content: p.content,
       authorName: p.author_name,
+      // Present only in responses to admins
+      realAuthorName: p.real_author_name || null,
+      authorIp: p.author_ip || null,
       authorRole: p.author_role,
       isAnonymous: !!p.is_anonymous,
       createdAt: p.created_at
     };
-  }
-
-  const schedules = {
-    "9": { todaySubjects: [{ period: 1, subject: "Korean" }, { period: 2, subject: "Math I" }, { period: 3, subject: "English" }, { period: 4, subject: "History" }, { period: 5, subject: "Science" }, { period: 6, subject: "Club" }], upcomingEvents: [{ dateLabel: "Next Mon", title: "Midterm schedule released" }, { dateLabel: "Oct 12 (Sat)", title: "School festival & Band concert" }] },
-    "10": { todaySubjects: [{ period: 1, subject: "Korean" }, { period: 2, subject: "Math II" }, { period: 3, subject: "English" }, { period: 4, subject: "History" }, { period: 5, subject: "Science" }, { period: 6, subject: "Club" }], upcomingEvents: [{ dateLabel: "Next Mon", title: "Midterm schedule released" }] },
-    "11": { todaySubjects: [{ period: 1, subject: "Korean" }, { period: 2, subject: "Calculus" }, { period: 3, subject: "English" }, { period: 4, subject: "History" }, { period: 5, subject: "Science" }, { period: 6, subject: "Club" }], upcomingEvents: [{ dateLabel: "Next Mon", title: "Midterm schedule released" }] },
-    "12": { todaySubjects: [{ period: 1, subject: "Korean" }, { period: 2, subject: "Calculus" }, { period: 3, subject: "English" }, { period: 4, subject: "History" }, { period: 5, subject: "Science" }, { period: 6, subject: "Club" }], upcomingEvents: [{ dateLabel: "Oct 12 (Sat)", title: "School festival & Band concert" }] }
-  };
-
-  function login(payload) {
-    userState.isAuthenticated = true;
-    userState.name = payload.name || "";
-    userState.role = payload.role || null;
-    userState.grade = payload.grade || "";
-    userState.email = payload.email || "";
-    userState.username = payload.username || "";
-    userState.verification_status = payload.verification_status || "";
   }
 
   function logout() {
@@ -135,7 +122,6 @@
     userState.isAuthenticated = false;
     userState.name = "";
     userState.role = null;
-    userState.grade = "";
     userState.email = "";
     userState.username = "";
     userState.verification_status = "";
@@ -143,12 +129,12 @@
 
   function canUserPostInSection(sectionName) {
     const config = SECTION_CONFIG[sectionName];
-    if (!config || !config.studentOnly) return true;
-    return userState.role !== "teacher";
+    if (!config || !config.membersOnly) return true;
+    return userState.role !== "mentor";
   }
 
-  function isStudentOnlySection(sectionName) {
-    return (SECTION_CONFIG[sectionName] && SECTION_CONFIG[sectionName].studentOnly) || false;
+  function isMembersOnlySection(sectionName) {
+    return (SECTION_CONFIG[sectionName] && SECTION_CONFIG[sectionName].membersOnly) || false;
   }
 
   function createPost(payload) {
@@ -174,7 +160,7 @@
   }
 
   function defaultSectionForSpace(space) {
-    return (space && space.sections && space.sections.length) ? space.sections[0] : "Announcements & Assignments";
+    return (space && space.sections && space.sections.length) ? space.sections[0] : ALL_SECTIONS[0];
   }
 
   function getPostsForSpace() {
@@ -185,28 +171,21 @@
     return homeFeed;
   }
 
-  function getQuestionAndConcernFeed() {
+  function getFeedbackFeed() {
     return homeFeed.filter(function (p) {
-      return p.section === "Questions" || p.section === "Anonymous / Vent";
+      return p.section === FEEDBACK_SECTION || p.section === ANONYMOUS_SECTION;
     });
   }
 
-  function getScheduleForUser() {
-    if (!userState.grade) return null;
-    return schedules[userState.grade] || null;
-  }
-
-  // --- App (from main.js) ---
+  // --- App ---
   const appRoot = document.getElementById("app-root");
   const appViewState = {
     activeTab: "home",
     activeSpaceId: null,
-    activeSection: "Announcements & Assignments",
+    activeSection: ALL_SECTIONS[0],
     notifications: [],
     unreadCount: 0,
-    pendingMsAccount: null,
     pendingGoogleAccount: null,
-    msalInstance: null,
     useDevForm: false,
     authScreen: "choose",
     authProvider: null,
@@ -448,190 +427,25 @@
     var email = (f.email && f.email.value || "").trim();
     var password = f.password && f.password.value;
     var name = (f.name && f.name.value || "").trim();
-    var school_email = (f.school_email && f.school_email.value || "").trim();
     var role = f.role && f.role.value;
-    var grade = f.grade && f.grade.value;
     var username = (f.username && f.username.value || "").trim();
-    var verification_method = f.verification_method && f.verification_method.value;
-    var student_id = f.student_id && f.student_id.files && f.student_id.files[0];
 
-    if (!email || !password || !name || !role || !grade || !verification_method) {
+    if (!email || !password || !name || !role) {
       if (!email) markFieldError(f.email);
       if (!password) markFieldError(f.password);
       if (!name) markFieldError(f.name);
       if (!role) markFieldError(f.role);
-      if (!grade) markFieldError(f.grade);
       showFormError(f, "Please fill in all required fields.");
       return;
     }
 
-    if (verification_method === "student_id" && !student_id) {
-      markFieldError(f.student_id);
-      showFormError(f, "Please upload your student ID photo.");
-      return;
-    }
+    var body = { email: email, password: password, name: name, role: role };
+    if (username) body.username = username;
 
-    var body = new FormData();
-    body.append("email", email);
-    body.append("password", password);
-    body.append("name", name);
-    body.append("role", role);
-    body.append("grade", grade);
-    if (username) body.append("username", username);
-    body.append("verification_method", verification_method);
-    if (school_email) body.append("school_email", school_email);
-    if (student_id) body.append("student_id", student_id);
-
-    fetch(API + "/auth/signup", {
-      method: "POST",
-      headers: { "Authorization": localStorage.getItem("nextfound_token") ? "Bearer " + localStorage.getItem("nextfound_token") : "" },
-      body: body
-    })
-      .then(function (r) {
-        if (!r.ok) return r.json().then(function (j) { throw new Error(j.error || "Signup failed"); });
-        return r.json();
-      })
+    apiCall("/auth/signup", { method: "POST", body: body })
       .then(function (res) {
         localStorage.setItem("nextfound_token", res.token);
         loginFromApiUser(res.user);
-        appViewState.authScreen = "choose";
-        appViewState.activeTab = "home";
-        if (res.message) pushNotification(res.message);
-        return Promise.all([loadSpaces(), loadFeed()]);
-      }).then(function () {
-        var ds = getSpacesForUser()[0];
-        appViewState.activeSpaceId = ds ? ds.id : null;
-        appViewState.activeSection = defaultSectionForSpace(ds);
-        render();
-      })
-      .catch(function (e) {
-        showFormError(f, e.message || "Signup failed");
-      });
-  }
-
-  function handleMicrosoftLogin() {
-    var config = typeof window !== "undefined" && window.MSAL_CONFIG;
-    if (!config || !config.clientId || config.clientId === "YOUR_CLIENT_ID") {
-      alert("Microsoft sign-in is not configured. Set YOUR_CLIENT_ID in src/msal-config.js, or use dev sign-in below.");
-      return;
-    }
-    if (typeof msal === "undefined" && typeof window.msal === "undefined") {
-      alert("Microsoft sign-in requires loading the app from a web server (e.g. npx serve). Also add the redirect URI to your Azure app.");
-      return;
-    }
-    var Msal = window.msal || msal;
-    if (!Msal || !Msal.PublicClientApplication) {
-      alert("Microsoft sign-in library not loaded. Run from http://localhost (not file://).");
-      return;
-    }
-
-    var btn = document.querySelector(".ms-signin-btn");
-    if (btn) { btn.disabled = true; btn.textContent = "Signing in..."; }
-
-    var authConfig = {
-      auth: {
-        clientId: config.clientId,
-        authority: config.authority || "https://login.microsoftonline.com/common",
-        redirectUri: config.redirectUri || (location.origin + "/")
-      }
-    };
-
-    if (!appViewState.msalInstance) {
-      appViewState.msalInstance = new Msal.PublicClientApplication(authConfig);
-    }
-
-    appViewState.msalInstance.initialize().then(function () {
-      return appViewState.msalInstance.loginPopup({ scopes: config.scopes || ["User.Read", "openid", "profile"] });
-    }).then(function (result) {
-      var account = result.account;
-      var name = account && (account.name || account.idTokenClaims && (account.idTokenClaims.name || account.idTokenClaims.preferred_username));
-      var email = account && (account.username || account.idTokenClaims && account.idTokenClaims.preferred_username);
-      var token = result.accessToken || result.idToken;
-      var isSignup = appViewState.authScreen === "signup";
-      if (isSignup) {
-        appViewState.pendingMsAccount = { name: name || "User", email: email || "", token: token };
-        render();
-        return;
-      }
-      apiCall("/auth/microsoft", { method: "POST", body: { access_token: token } })
-        .then(function (res) {
-          localStorage.setItem("nextfound_token", res.token);
-          loginFromApiUser(res.user);
-          appViewState.authScreen = "choose";
-          appViewState.activeTab = "home";
-          return Promise.all([loadSpaces(), loadFeed()]);
-        }).then(function () {
-          var ds = getSpacesForUser()[0];
-          appViewState.activeSpaceId = ds ? ds.id : null;
-          startNotifPolling();
-          render();
-        })
-        .catch(function (e) {
-          if (e.message && e.message.indexOf("New user") !== -1) {
-            appViewState.pendingMsAccount = { name: name || "User", email: email || "", token: token };
-            render();
-          } else {
-            alert(e.message || "Login failed");
-          }
-        });
-    }).catch(function (err) {
-      if (btn) { btn.disabled = false; btn.textContent = "Sign in with Microsoft"; }
-      console.error(err);
-      if (err.message && err.message.indexOf("interaction_required") === -1 && err.message.indexOf("user_cancelled") === -1) {
-        alert("Sign-in failed: " + (err.errorMessage || err.message || "Unknown error"));
-      }
-      render();
-    });
-  }
-
-  function handleCompleteProfileSubmit(ev) {
-    ev.preventDefault();
-    var f = ev.target;
-    var pending = appViewState.pendingMsAccount;
-    if (!pending || !pending.token) { alert("Session expired. Please try again."); render(); return; }
-    clearFormError(f);
-
-    var role = f.role && f.role.value;
-    var grade = f.grade && f.grade.value;
-    var username = (f.username && f.username.value || "").trim();
-    var school_email = (f.school_email && f.school_email.value || "").trim();
-    var verification_method = f.verification_method && f.verification_method.value;
-    var student_id = f.student_id && f.student_id.files && f.student_id.files[0];
-
-    if (!role || !grade || !verification_method) {
-      if (!role) markFieldError(f.role);
-      if (!grade) markFieldError(f.grade);
-      showFormError(f, "Please fill in role, grade, and verification method.");
-      return;
-    }
-    if (verification_method === "student_id" && !student_id) {
-      markFieldError(f.student_id);
-      showFormError(f, "Please upload your student ID photo.");
-      return;
-    }
-
-    var body = new FormData();
-    body.append("access_token", pending.token);
-    body.append("name", pending.name || "");
-    if (username) body.append("username", username);
-    body.append("school_email", school_email);
-    body.append("role", role);
-    body.append("grade", grade);
-    body.append("verification_method", verification_method);
-    if (student_id) body.append("student_id", student_id);
-
-    fetch(API + "/auth/microsoft", {
-      method: "POST",
-      body: body
-    })
-      .then(function (r) {
-        if (!r.ok) return r.json().then(function (j) { throw new Error(j.error || "Signup failed"); });
-        return r.json();
-      })
-      .then(function (res) {
-        localStorage.setItem("nextfound_token", res.token);
-        loginFromApiUser(res.user);
-        appViewState.pendingMsAccount = null;
         appViewState.authScreen = "choose";
         appViewState.activeTab = "home";
         if (res.message) pushNotification(res.message);
@@ -696,42 +510,18 @@
     clearFormError(f);
 
     var role = f.role && f.role.value;
-    var grade = f.grade && f.grade.value;
     var username = (f.username && f.username.value || "").trim();
-    var school_email = (f.school_email && f.school_email.value || "").trim();
-    var verification_method = f.verification_method && f.verification_method.value;
-    var student_id = f.student_id && f.student_id.files && f.student_id.files[0];
 
-    if (!role || !grade || !verification_method) {
-      if (!role) markFieldError(f.role);
-      if (!grade) markFieldError(f.grade);
-      showFormError(f, "Please fill in role, grade, and verification method.");
-      return;
-    }
-    if (verification_method === "student_id" && !student_id) {
-      markFieldError(f.student_id);
-      showFormError(f, "Please upload your student ID photo.");
+    if (!role) {
+      markFieldError(f.role);
+      showFormError(f, "Please choose a role.");
       return;
     }
 
-    var body = new FormData();
-    body.append("id_token", pending.token);
-    body.append("name", pending.name || "");
-    if (username) body.append("username", username);
-    body.append("school_email", school_email);
-    body.append("role", role);
-    body.append("grade", grade);
-    body.append("verification_method", verification_method);
-    if (student_id) body.append("student_id", student_id);
+    var body = { id_token: pending.token, name: pending.name || "", role: role };
+    if (username) body.username = username;
 
-    fetch(API + "/auth/google", {
-      method: "POST",
-      body: body
-    })
-      .then(function (r) {
-        if (!r.ok) return r.json().then(function (j) { throw new Error(j.error || "Signup failed"); });
-        return r.json();
-      })
+    apiCall("/auth/google", { method: "POST", body: body })
       .then(function (res) {
         localStorage.setItem("nextfound_token", res.token);
         loginFromApiUser(res.user);
@@ -764,13 +554,13 @@
     var container = document.getElementById(containerId);
     if (!container) return;
     G.accounts.id.initialize({ client_id: ac.googleClientId, callback: handleGoogleCredentialResponse });
-    G.accounts.id.renderButton(container, { theme: "outline", size: "large", width: 280 });
+    G.accounts.id.renderButton(container, { theme: "outline", size: "large", width: 280, locale: "en" });
   }
 
   function handleLogoutClick() {
     stopNotifPolling();
     logout();
-    appViewState.pendingMsAccount = null;
+    appViewState.pendingGoogleAccount = null;
     appViewState.activeTab = "home";
     appViewState.activeSpaceId = null;
     appViewState.notifications = [];
@@ -792,11 +582,11 @@
       return;
     }
     if (!appViewState.activeSpaceId) {
-      alert("Please select a space first.");
+      alert("Please select a board first.");
       return;
     }
     if (!canUserPostInSection(appViewState.activeSection)) {
-      alert("Teachers cannot post in student-only sections.");
+      alert("Mentors cannot post in members-only sections.");
       return;
     }
 
@@ -835,11 +625,6 @@
     return fmtDate(d);
   }
 
-  var VERIFICATION_METHOD_LABELS = { manual: "Manual", student_id: "Student ID", school_sso: "School SSO" };
-  function prettyVerificationMethod(m) {
-    return VERIFICATION_METHOD_LABELS[m] || m;
-  }
-
   function renderPostCard(post, opts) {
     opts = opts || {};
     var isAdmin = userState.role === "admin";
@@ -851,11 +636,11 @@
     // Top row: badge + title + comment count
     var row = el("div", "post-card-row");
     var badgeClass = "post-section-badge";
-    if (post.section === "Questions") badgeClass += " post-section-badge--questions";
-    else if (post.section === "Anonymous / Vent") badgeClass += " post-section-badge--anonymous";
+    if (post.section === FEEDBACK_SECTION) badgeClass += " post-section-badge--questions";
+    else if (post.section === ANONYMOUS_SECTION) badgeClass += " post-section-badge--anonymous";
     var badge = el("span", badgeClass);
     badge.textContent = opts.showSpace
-      ? (opts.spaceLabel || "Space") + " · " + post.section.split(" ")[0]
+      ? (opts.spaceLabel || "Board") + " · " + post.section.split(" ")[0]
       : post.section.split(" ")[0];
     row.appendChild(badge);
 
@@ -887,7 +672,7 @@
     // Admin reveal: real author + IP for anonymous posts
     if (isAdmin && post.isAnonymous) {
       var reveal = el("span", "admin-reveal");
-      reveal.textContent = "\uD83D\uDD0D " + (post.author_name || post.authorName) + " · IP: " + (post.author_ip || "unknown");
+      reveal.textContent = "\uD83D\uDD0D " + (post.realAuthorName || "Unknown account") + " · IP: " + (post.authorIp || "unknown");
       article.appendChild(reveal);
     }
 
@@ -922,7 +707,7 @@
           // Admin reveal for anonymous comments
           if (isAdmin && c.is_anonymous) {
             var cr = el("span", "admin-reveal");
-            cr.textContent = "\uD83D\uDD0D " + (c.author_name || "?") + " · IP: " + (c.author_ip || "unknown");
+            cr.textContent = "\uD83D\uDD0D " + (c.real_author_name || "Unknown account") + " · IP: " + (c.author_ip || "unknown");
             ci.appendChild(ca);
             ci.appendChild(ct);
             ci.appendChild(cd);
@@ -942,9 +727,9 @@
 
       if (userState.isAuthenticated) {
         var cForm = el("form", "comment-form");
-        var isAnonSection = post.section === "Anonymous / Vent";
+        var isAnonSection = post.section === ANONYMOUS_SECTION;
         cForm.innerHTML =
-          '<textarea name="content" rows="2" placeholder="Write a comment…" required></textarea>' +
+          '<textarea name="content" rows="2" placeholder="Write a comment…" maxlength="3000" required></textarea>' +
           (isAnonSection ? '<label class="checkbox-inline"><input type="checkbox" name="isAnonymous" checked /> Anonymous</label>' : '') +
           '<button type="submit" class="primary-button small">Reply</button>';
         cForm.addEventListener("submit", function (ev) {
@@ -1004,7 +789,7 @@
     var nav = el("nav", "top-navbar");
 
     var logo = el("div", "navbar-logo");
-    logo.innerHTML = "NEXTFOUND<span>Cranbrook School</span>";
+    logo.innerHTML = "NEXTFOUND<span>Idea Board</span>";
     logo.addEventListener("click", function () { setActiveTab("home"); });
     nav.appendChild(logo);
 
@@ -1013,7 +798,7 @@
       var tabs = [
         { id: "home", label: "Home" },
         { id: "spaces", label: "Boards" },
-        { id: "questions", label: "Q&A / Vent" },
+        { id: "feedback", label: "Feedback" },
         { id: "notifications", label: "Notifications" },
         { id: "settings", label: "Settings" }
       ];
@@ -1043,7 +828,7 @@
     right.appendChild(themeBtn);
 
     if (userState.isAuthenticated) {
-      var roleLabel = userState.role === "admin" ? "Admin" : (userState.role === "teacher" ? "Teacher" : "Grade " + (userState.grade || "?"));
+      var roleLabel = prettyRole(userState.role);
       var userInfo = el("span", "navbar-user");
       userInfo.textContent = userState.name + " · " + roleLabel;
       var logoutBtn = el("button", "ghost-button small");
@@ -1057,36 +842,38 @@
 
     container.appendChild(nav);
 
-    if (userState.isAuthenticated && userState.verification_status === "pending") {
+    if (userState.isAuthenticated && userState.verification_status && userState.verification_status !== "approved") {
       var wrap = el("div", "app-wrapper");
-      var banner = el("div", "verification-pending-banner");
-      banner.textContent = "School verification pending. Contact mkim28@cranbrook.edu to get approved.";
+      var banner = el("div", "account-status-banner");
+      banner.textContent = userState.verification_status === "rejected"
+        ? "Your account has been suspended. You can read boards but cannot post or comment."
+        : "Your account is awaiting approval. You can read boards but cannot post or comment yet.";
       wrap.appendChild(banner);
       container.appendChild(wrap);
     }
   }
 
+  function prettyRole(role) {
+    return role === "admin" ? "Admin" : (role === "mentor" ? "Mentor" : "Member");
+  }
+
   function esc(s) { return String(s || "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
 
   function renderCompleteProfileCard(pending, providerLabel, submitHandler, onBack) {
-    var ac = window.AUTH_CONFIG || {};
-    var adminEmail = ac.adminEmail || "mkim28@cranbrook.edu";
     var card = el("section", "login-card");
     var steps = el("span", "auth-steps");
     steps.textContent = "Step 2 of 2";
     var title = el("h2");
     title.textContent = "Complete your profile";
     var desc = el("p", "muted");
-    desc.textContent = "Signed in with " + providerLabel + ". Fill in below and choose school verification.";
+    desc.textContent = "Signed in with " + providerLabel + ". Choose how you want to join.";
     var form = el("form", "form-grid");
     form.noValidate = true;
     form.innerHTML = '<div class="form-field"><label>Name</label><input type="text" value="' + esc(pending.name) + '" readonly disabled /></div>' +
       '<div class="form-field"><label>Email</label><input type="text" value="' + esc(pending.email) + '" readonly disabled /></div>' +
       '<div class="form-field"><label for="username">Username (optional)</label><input id="username" name="username" type="text" placeholder="Login with email or username" /></div>' +
-      '<div class="form-field"><label for="school_email">School email (optional)</label><input id="school_email" name="school_email" type="email" /></div>' +
-      '<div class="form-field"><label for="role">Role</label><select id="role" name="role" required><option value="">Select</option><option value="student">Student</option><option value="teacher">Teacher</option></select></div>' +
-      '<div class="form-field"><label for="grade">Grade</label><select id="grade" name="grade" required><option value="">Select</option><option value="9">9</option><option value="10">10</option><option value="11">11</option><option value="12">12</option></select></div>' +
-      '<div class="form-field"><label>School verification</label><label class="radio-option"><input type="radio" name="verification_method" value="manual" checked /> Manual: Contact ' + esc(adminEmail) + '</label><label class="radio-option"><input type="radio" name="verification_method" value="student_id" /> Upload student ID</label><input type="file" name="student_id" accept="image/*" /></div>' +
+      '<div class="form-field"><label for="role">Role</label><select id="role" name="role" required><option value="">Select</option><option value="member">Member</option><option value="mentor">Mentor</option></select></div>' +
+      '<p class="privacy-note">Your IP address is saved with each post and comment. Admins can see it, along with who wrote anonymous items.</p>' +
       '<div class="form-actions"><button type="submit" class="primary-button">Continue</button><button type="button" class="ghost-button" id="complete-back-btn">Use different account</button></div>';
     form.addEventListener("submit", submitHandler);
     attachFieldErrorClearing(form);
@@ -1104,23 +891,17 @@
     var brand = el("div", "auth-brand");
     brand.innerHTML =
       '<div class="auth-brand-logo">NEXTFOUND</div>' +
-      '<p class="auth-brand-tagline">A quiet space for Cranbrook students only — class boards, subject boards, clubs, and a place to vent anonymously.</p>' +
+      '<p class="auth-brand-tagline">Pitch business ideas, get honest feedback, and find the next thing worth building.</p>' +
       '<div class="auth-brand-features">' +
-        '<div class="auth-brand-feature"><span class="auth-brand-feature-dot"></span>Class &amp; subject spaces by grade</div>' +
-        '<div class="auth-brand-feature"><span class="auth-brand-feature-dot"></span>Announcements, questions, anonymous vent</div>' +
-        '<div class="auth-brand-feature"><span class="auth-brand-feature-dot"></span>Verified students and teachers only</div>' +
+        '<div class="auth-brand-feature"><span class="auth-brand-feature-dot"></span>Boards by industry, theme and community</div>' +
+        '<div class="auth-brand-feature"><span class="auth-brand-feature-dot"></span>Idea pitches, feedback and anonymous ideas</div>' +
+        '<div class="auth-brand-feature"><span class="auth-brand-feature-dot"></span>Comments and notifications on your proposals</div>' +
       '</div>';
     page.appendChild(brand);
 
     var formPanel = el("div", "auth-form-panel");
     page.appendChild(formPanel);
     container.appendChild(page);
-
-    var pending = appViewState.pendingMsAccount;
-    if (pending && pending.token) {
-      formPanel.appendChild(renderCompleteProfileCard(pending, "Microsoft", handleCompleteProfileSubmit, function () { appViewState.pendingMsAccount = null; render(); }));
-      return;
-    }
 
     var pendingG = appViewState.pendingGoogleAccount;
     if (pendingG && pendingG.token) {
@@ -1130,9 +911,6 @@
 
     var screen = appViewState.authScreen;
     var ac = window.AUTH_CONFIG || {};
-    var adminEmail = ac.adminEmail || "mkim28@cranbrook.edu";
-    var msCfg = window.MSAL_CONFIG;
-    var msalReady = msCfg && msCfg.clientId && msCfg.clientId !== "YOUR_CLIENT_ID" && (typeof window.msal !== "undefined" || typeof msal !== "undefined");
     var googleReady = !!(ac && ac.googleClientId);
 
     var card = el("section", "login-card");
@@ -1142,7 +920,7 @@
       t.textContent = "Welcome";
       t.style.color = "var(--color-primary)";
       var d = el("p", "login-sub");
-      d.textContent = "Cranbrook School exclusive community";
+      d.textContent = "A community for business ideas";
       var logBtn = el("button", "primary-button");
       logBtn.textContent = "Log in";
       logBtn.addEventListener("click", function () { appViewState.authScreen = "login"; render(); });
@@ -1173,13 +951,6 @@
       card.appendChild(t2);
 
       var oauthGroup = el("div", "auth-oauth-group");
-      if (msalReady) {
-        var msBtn = el("button", "primary-button ms-signin-btn");
-        msBtn.type = "button";
-        msBtn.innerHTML = '<span class="ms-icon"></span> Sign in with Microsoft';
-        msBtn.addEventListener("click", handleMicrosoftLogin);
-        oauthGroup.appendChild(msBtn);
-      }
       if (googleReady) {
         var gWrap = el("div", "google-signin-wrap");
         gWrap.id = "google-signin-btn-login";
@@ -1220,13 +991,6 @@
       card.appendChild(t3);
 
       var oauthGroupS = el("div", "auth-oauth-group");
-      if (msalReady) {
-        var msSignup = el("button", "primary-button ms-signin-btn");
-        msSignup.type = "button";
-        msSignup.textContent = "Sign up with Microsoft";
-        msSignup.addEventListener("click", handleMicrosoftLogin);
-        oauthGroupS.appendChild(msSignup);
-      }
       if (googleReady) {
         var gWrapSignup = el("div", "google-signin-wrap");
         gWrapSignup.id = "google-signin-btn-signup";
@@ -1243,12 +1007,10 @@
       signupForm.noValidate = true;
       signupForm.innerHTML = '<div class="form-field"><label>Email</label><input name="email" type="email" required /></div>' +
         '<div class="form-field"><label>Username (optional)</label><input name="username" type="text" placeholder="Login with email or username" /></div>' +
-        '<div class="form-field"><label>Password</label><input name="password" type="password" required /></div>' +
-        '<div class="form-field"><label>Name</label><input name="name" required /></div>' +
-        '<div class="form-field"><label>School email (optional)</label><input name="school_email" type="email" /></div>' +
-        '<div class="form-field"><label>Role</label><select name="role" required><option value="">Select</option><option value="student">Student</option><option value="teacher">Teacher</option></select></div>' +
-        '<div class="form-field"><label>Grade</label><select name="grade" required><option value="">Select</option><option value="9">Grade 9</option><option value="10">Grade 10</option><option value="11">Grade 11</option><option value="12">Grade 12</option></select></div>' +
-        '<div class="form-field"><label>School verification</label><label class="radio-option"><input type="radio" name="verification_method" value="manual" checked /> Manual: ' + esc(adminEmail) + '</label><label class="radio-option"><input type="radio" name="verification_method" value="student_id" /> Upload student ID photo</label><input type="file" name="student_id" accept="image/*" /></div>' +
+        '<div class="form-field"><label>Password</label><input name="password" type="password" minlength="8" maxlength="72" placeholder="At least 8 characters" required /></div>' +
+        '<div class="form-field"><label>Name</label><input name="name" maxlength="60" required /></div>' +
+        '<div class="form-field"><label>Role</label><select name="role" required><option value="">Select</option><option value="member">Member</option><option value="mentor">Mentor</option></select></div>' +
+        '<p class="privacy-note">Your IP address is saved with each post and comment. Admins can see it, along with who wrote anonymous items.</p>' +
         '<div class="form-actions"><button type="submit" class="primary-button">Sign up</button></div>';
       signupForm.addEventListener("submit", handleSignupSubmit);
       attachFieldErrorClearing(signupForm);
@@ -1265,46 +1027,33 @@
     var left = el("div", "home-left");
     var right = el("div", "home-right");
 
-    var sc = el("section", "card");
-    var schTitle = el("h2");
-    schTitle.textContent = "Today's schedule";
-    sc.appendChild(schTitle);
-    var schedule = getScheduleForUser();
-    if (schedule) {
-      var table = el("table", "schedule-table");
-      schedule.todaySubjects.forEach(function (row) {
-        var tr = document.createElement("tr");
-        var td1 = document.createElement("td");
-        td1.textContent = row.period;
-        var td2 = document.createElement("td");
-        td2.textContent = row.subject;
-        tr.appendChild(td1);
-        tr.appendChild(td2);
-        table.appendChild(tr);
-      });
-      sc.appendChild(table);
-      var up = el("div", "upcoming-events");
-      schedule.upcomingEvents.forEach(function (e) {
-        var it = el("div", "upcoming-item");
-        it.textContent = e.dateLabel + " · " + e.title;
-        up.appendChild(it);
-      });
-      sc.appendChild(up);
-    } else {
-      var emp = el("p", "muted");
-      emp.textContent = "Sign in to see your schedule.";
-      sc.appendChild(emp);
-    }
-    left.appendChild(sc);
+    var guideCard = el("section", "card");
+    var guideTitle = el("h2");
+    guideTitle.textContent = "Pitch checklist";
+    guideCard.appendChild(guideTitle);
+    var guideList = el("ol", "pitch-checklist");
+    [
+      "What problem are you solving?",
+      "Who has this problem?",
+      "What is your solution?",
+      "How could it make money?",
+      "What feedback do you need?"
+    ].forEach(function (text) {
+      var item = document.createElement("li");
+      item.textContent = text;
+      guideList.appendChild(item);
+    });
+    guideCard.appendChild(guideList);
+    left.appendChild(guideCard);
 
     var spCard = el("section", "card");
     var spH2 = el("h2");
-    spH2.textContent = "My spaces";
+    spH2.textContent = "My boards";
     spCard.appendChild(spH2);
     var userSpaces = getSpacesForUser();
     if (userSpaces.length === 0) {
       var p = el("p", "muted");
-      p.textContent = "Sign in to see your class, subjects & clubs.";
+      p.textContent = "No boards available yet.";
       spCard.appendChild(p);
     } else {
       var list = el("div", "space-list");
@@ -1320,7 +1069,7 @@
 
     var feedCard = el("section", "card");
     var feedTitle = el("h2");
-    feedTitle.textContent = "Recent from your spaces";
+    feedTitle.textContent = "Recent from your boards";
     feedCard.appendChild(feedTitle);
     var feed = getHomeFeed();
     if (feed.length === 0) {
@@ -1329,7 +1078,7 @@
       var fl = el("div", "post-list");
       feed.forEach(function (post) {
         var sn = spaces.filter(function (s) { return s.id === post.spaceId; })[0];
-        fl.appendChild(renderPostCard(post, { showSpace: true, spaceLabel: sn ? sn.name : "Space" }));
+        fl.appendChild(renderPostCard(post, { showSpace: true, spaceLabel: sn ? sn.name : "Board" }));
       });
       feedCard.appendChild(fl);
     }
@@ -1352,9 +1101,9 @@
     if (!appViewState.activeSpaceId && spacesToUse.length) appViewState.activeSpaceId = spacesToUse[0].id;
 
     // Group spaces by type
-    var groups = { class: [], subject: [], club: [] };
+    var groups = { industry: [], theme: [], community: [] };
     spacesToUse.forEach(function (s) { if (groups[s.type]) groups[s.type].push(s); });
-    var groupLabels = { class: "Class boards", subject: "Subject boards", club: "Clubs" };
+    var groupLabels = { industry: "Industries", theme: "Themes", community: "Community" };
 
     Object.keys(groups).forEach(function (type) {
       if (!groups[type].length) return;
@@ -1382,8 +1131,8 @@
       var st = el("div", "section-tabs");
       activeSpace.sections.forEach(function (section) {
         var btn = el("button", "section-tab" + (section === appViewState.activeSection ? " active" : ""));
-        btn.textContent = section + (isStudentOnlySection(section) ? " 🔒" : "");
-        btn.title = isStudentOnlySection(section) ? "Student-only section" : "";
+        btn.textContent = section + (isMembersOnlySection(section) ? " 🔒" : "");
+        btn.title = isMembersOnlySection(section) ? "Members-only section" : "";
         btn.addEventListener("click", function () { setActiveSection(section); });
         st.appendChild(btn);
       });
@@ -1391,18 +1140,19 @@
 
       if (userState.isAuthenticated && canUserPostInSection(appViewState.activeSection)) {
         var composer = el("div", "composer");
-        var defAnon = appViewState.activeSection === "Anonymous / Vent";
+        var defAnon = appViewState.activeSection === ANONYMOUS_SECTION;
         var composerTitle = el("p", "composer-title");
         composerTitle.textContent = activeSpace.name + " · " + appViewState.activeSection;
         composer.appendChild(composerTitle);
         var form = el("form");
         var hasTemplate = !!(activeSpace.post_template && activeSpace.post_template.trim());
         form.innerHTML =
-          '<div class="form-field" style="margin-bottom:0.5rem"><input name="title" placeholder="Title" required /></div>' +
-          '<div class="form-field"><textarea name="content" rows="3" placeholder="Write your post…" required></textarea></div>' +
+          '<div class="form-field" style="margin-bottom:0.5rem"><input name="title" placeholder="Title" maxlength="150" required /></div>' +
+          '<div class="form-field"><textarea name="content" rows="3" placeholder="Write your post…" maxlength="10000" required></textarea></div>' +
           (hasTemplate ? '<button type="button" class="ghost-button tiny" data-action="use-template" style="margin-top:0.4rem">Use Template</button>' : '') +
           '<div class="composer-row"><label class="checkbox-inline"><input type="checkbox" name="isAnonymous" ' + (defAnon ? "checked" : "") + ' /> Anonymous</label>' +
-          '<button type="submit" class="primary-button small">Reply</button></div>';
+          '<button type="submit" class="primary-button small">Post</button></div>' +
+          '<p class="privacy-note">Anonymous hides your name from other users. Admins can still see who posted.</p>';
         form.addEventListener("submit", handleCreatePost);
         if (hasTemplate) {
           var useTemplateBtn = form.querySelector('[data-action="use-template"]');
@@ -1419,8 +1169,8 @@
         composer.appendChild(form);
         mainEl.appendChild(composer);
       } else if (userState.isAuthenticated && !canUserPostInSection(appViewState.activeSection)) {
-        var notice = el("div", "student-only-notice");
-        notice.textContent = "This is a student-only section. Teachers can read but not post here.";
+        var notice = el("div", "members-only-notice");
+        notice.textContent = "This is a members-only section. Mentors can read but not post here.";
         mainEl.appendChild(notice);
       }
 
@@ -1448,19 +1198,19 @@
     container.appendChild(wrap);
   }
 
-  function renderQuestions(container) {
+  function renderFeedback(container) {
     var wrap = el("div", "app-wrapper");
-    var feed = getQuestionAndConcernFeed();
+    var feed = getFeedbackFeed();
     var listEl = el("div", "post-list");
     var lh = el("div", "post-list-header");
-    var lt = el("span", "post-list-title"); lt.textContent = "Q&A / Anonymous Vent";
+    var lt = el("span", "post-list-title"); lt.textContent = "Feedback & Anonymous Ideas";
     lh.appendChild(lt); listEl.appendChild(lh);
     if (feed.length === 0) {
       listEl.appendChild(renderEmptyState("💬", "No posts yet."));
     } else {
       feed.forEach(function (post) {
         var sn = spaces.filter(function (s) { return s.id === post.spaceId; })[0];
-        listEl.appendChild(renderPostCard(post, { showSpace: true, spaceLabel: sn ? sn.name : "Space" }));
+        listEl.appendChild(renderPostCard(post, { showSpace: true, spaceLabel: sn ? sn.name : "Board" }));
       });
     }
     wrap.appendChild(listEl);
@@ -1549,8 +1299,7 @@
     accountSection.appendChild(accountTitle);
 
     var info = el("dl", "profile-dl");
-    var roleLabel = userState.role === "admin" ? "Admin" : (userState.role === "teacher" ? "Teacher" : "Student");
-    var rows = [["Name", userState.name], ["Email", userState.email], ["Role", roleLabel], ["Grade", userState.grade || "—"]];
+    var rows = [["Name", userState.name], ["Email", userState.email], ["Role", prettyRole(userState.role)]];
     if (userState.username) rows.splice(3, 0, ["Username", userState.username]);
     rows.forEach(function (kv) {
       var dt = document.createElement("dt");
@@ -1564,13 +1313,13 @@
 
     if (userState.role !== "admin") {
       var statusMap = {
-        pending:  { label: "Pending verification", cls: "badge-pending" },
-        approved: { label: "Verified",             cls: "badge-approved" },
-        rejected: { label: "Rejected",             cls: "badge-rejected" }
+        pending:  { label: "Pending approval", cls: "badge-pending" },
+        approved: { label: "Active",           cls: "badge-approved" },
+        rejected: { label: "Suspended",        cls: "badge-rejected" }
       };
       var vs = userState.verification_status || "pending";
       var sm = statusMap[vs] || statusMap["pending"];
-      var badge = el("span", "verification-badge " + sm.cls);
+      var badge = el("span", "status-badge " + sm.cls);
       badge.textContent = sm.label;
       accountSection.appendChild(badge);
     }
@@ -1660,24 +1409,14 @@
     form.noValidate = true;
 
     var nameField = el("div", "form-field");
-    nameField.innerHTML = '<label for="board-name">Board name</label><input id="board-name" name="name" type="text" placeholder="e.g. Grade 10 or Chess Club" />';
+    nameField.innerHTML = '<label for="board-name">Board name</label><input id="board-name" name="name" type="text" placeholder="e.g. Health Tech" />';
     form.appendChild(nameField);
 
     var typeField = el("div", "form-field");
-    typeField.innerHTML = '<label for="board-type">Type</label><select id="board-type" name="type"><option value="class">Class</option><option value="subject">Subject</option><option value="club">Club</option></select>';
+    typeField.innerHTML = '<label for="board-type">Type</label><select id="board-type" name="type"><option value="industry">Industry</option><option value="theme">Theme</option><option value="community">Community</option></select>';
     form.appendChild(typeField);
 
-    var gradeField = el("div", "form-field");
-    gradeField.innerHTML = '<label for="board-grade">Grade</label><select id="board-grade" name="grade"><option value="9">9</option><option value="10">10</option><option value="11">11</option><option value="12">12</option></select>';
-    form.appendChild(gradeField);
-
     var typeSelect = typeField.querySelector("select");
-    var gradeSelect = gradeField.querySelector("select");
-    function syncGradeVisibility() {
-      gradeField.style.display = typeSelect.value === "club" ? "none" : "";
-    }
-    typeSelect.addEventListener("change", syncGradeVisibility);
-    syncGradeVisibility();
 
     var catField = el("div", "form-field");
     var catLabel = document.createElement("label");
@@ -1700,7 +1439,7 @@
       row.appendChild(removeBtn);
       catList.appendChild(row);
     }
-    ["Announcements & Assignments", "Questions", "Anonymous / Vent"].forEach(function (s) { addCategoryRow(s); });
+    ALL_SECTIONS.forEach(function (s) { addCategoryRow(s); });
 
     var addCatBtn = el("button", "ghost-button tiny");
     addCatBtn.type = "button";
@@ -1728,7 +1467,6 @@
       clearFormError(form);
       var name = form.elements["name"].value.trim();
       var type = typeSelect.value;
-      var grade = gradeSelect.value;
       var sections = [];
       catList.querySelectorAll("input").forEach(function (inp) {
         var v = inp.value.trim();
@@ -1750,7 +1488,7 @@
       submitBtn.disabled = true;
       apiCall("/admin/spaces", {
         method: "POST",
-        body: { name: name, type: type, grade: type === "club" ? null : grade, sections: sections, postTemplate: postTemplate || null }
+        body: { name: name, type: type, sections: sections, postTemplate: postTemplate || null }
       }).then(function () {
         appViewState.showCreateBoardForm = false;
         render();
@@ -1772,7 +1510,7 @@
     // Admin sub-tabs
     if (!appViewState.adminTab) appViewState.adminTab = "users";
     var tabBar = el("div", "admin-tabs");
-    [{ id: "users", label: "Users" }, { id: "posts", label: "Posts" }, { id: "spaces", label: "Space Assignment" }].forEach(function (t) {
+    [{ id: "users", label: "Users" }, { id: "posts", label: "Posts" }, { id: "spaces", label: "Boards & Mentors" }].forEach(function (t) {
       var btn = el("button", "admin-tab-btn" + (appViewState.adminTab === t.id ? " active" : ""));
       btn.textContent = t.label;
       btn.addEventListener("click", function () { appViewState.adminTab = t.id; render(); });
@@ -1784,7 +1522,7 @@
       var filterWrap = el("div", "admin-filter");
       ["all", "pending", "approved", "rejected"].forEach(function (status) {
         var btn = el("button", (appViewState.adminFilter === status ? "primary-button" : "ghost-button") + " small");
-        btn.textContent = { all: "All", pending: "Pending", approved: "Approved", rejected: "Rejected" }[status];
+        btn.textContent = { all: "All", pending: "Pending", approved: "Active", rejected: "Suspended" }[status];
         btn.addEventListener("click", function () {
           appViewState.adminFilter = status;
           loadAdminUsers().then(render);
@@ -1811,7 +1549,7 @@
       var userSearchInput = document.createElement("input");
       userSearchInput.type = "text";
       userSearchInput.className = "admin-search-input";
-      userSearchInput.placeholder = "Search by name, email, role…";
+      userSearchInput.placeholder = "Search by name, email, role, status…";
       userSearchInput.value = appViewState.adminUserSearch || "";
       userSearchInput.addEventListener("input", function () {
         appViewState.adminUserSearch = userSearchInput.value;
@@ -1830,18 +1568,18 @@
           var emp = el("p", "muted"); emp.textContent = "No users found."; tableWrap.appendChild(emp); return;
         }
         var table = el("table", "admin-table");
-        table.innerHTML = "<thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Grade</th><th>Method</th><th>Status</th><th>Actions</th></tr></thead>";
+        table.innerHTML = "<thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead>";
         var tbody = document.createElement("tbody");
         appViewState.adminUsers.forEach(function (u) {
           var tr = document.createElement("tr");
           tr.id = "admin-user-row-" + u.id;
-          tr.setAttribute("data-search", [u.name, u.email, u.role, u.grade, u.verification_method, u.verification_status].join(" ").toLowerCase());
+          tr.setAttribute("data-search", [u.name, u.email, u.role, statusLabel(u.verification_status)].join(" ").toLowerCase());
           var statusCls = u.verification_status === "approved" ? "badge-approved" : (u.verification_status === "rejected" ? "badge-rejected" : "badge-pending");
-          tr.innerHTML = "<td>" + esc(u.name) + "</td><td>" + esc(u.email) + "</td><td></td><td></td><td>" + esc(prettyVerificationMethod(u.verification_method)) + "</td><td><span class='verification-badge " + statusCls + "'>" + esc(u.verification_status) + "</span></td><td></td>";
+          tr.innerHTML = "<td>" + esc(u.name) + "</td><td>" + esc(u.email) + "</td><td></td><td><span class='status-badge " + statusCls + "'>" + esc(statusLabel(u.verification_status)) + "</span></td><td></td>";
 
           var roleSelect = document.createElement("select");
           roleSelect.className = "admin-inline-select";
-          ["student", "teacher", "admin"].forEach(function (r) {
+          ["member", "mentor", "admin"].forEach(function (r) {
             var opt = document.createElement("option");
             opt.value = r;
             opt.textContent = r.charAt(0).toUpperCase() + r.slice(1);
@@ -1850,22 +1588,11 @@
           });
           tr.cells[2].appendChild(roleSelect);
 
-          var gradeSelect = document.createElement("select");
-          gradeSelect.className = "admin-inline-select";
-          ["", "9", "10", "11", "12"].forEach(function (g) {
-            var opt = document.createElement("option");
-            opt.value = g;
-            opt.textContent = g || "—";
-            if ((u.grade || "") === g) opt.selected = true;
-            gradeSelect.appendChild(opt);
-          });
-          tr.cells[3].appendChild(gradeSelect);
-
-          var ac = tr.cells[6];
+          var ac = tr.cells[4];
           var saveBtn = el("button", "ghost-button admin-action-btn");
           saveBtn.textContent = "Save";
           saveBtn.addEventListener("click", function () {
-            handleAdminEditUser(u.id, roleSelect.value, gradeSelect.value, tr);
+            handleAdminEditUser(u.id, roleSelect.value, tr);
           });
           ac.appendChild(saveBtn);
 
@@ -1874,7 +1601,7 @@
             ab.addEventListener("click", function () { handleAdminVerify(u.id, "approved", tr); }); ac.appendChild(ab);
           }
           if (u.verification_status !== "rejected") {
-            var rb = el("button", "ghost-button admin-action-btn"); rb.textContent = "Reject";
+            var rb = el("button", "ghost-button admin-action-btn"); rb.textContent = "Suspend";
             rb.addEventListener("click", function () { handleAdminVerify(u.id, "rejected", tr); }); ac.appendChild(rb);
           }
           tbody.appendChild(tr);
@@ -1931,8 +1658,8 @@
         var tb = document.createElement("tbody");
         data.forEach(function (p) {
           var tr = document.createElement("tr");
-          tr.setAttribute("data-search", [p.id, p.space_id, p.section, p.title, p.author_name, p.author_ip].join(" ").toLowerCase());
-          tr.innerHTML = "<td>" + p.id + "</td><td>" + esc(p.space_id) + "</td><td>" + esc(p.section.split(" ")[0]) + "</td><td>" + esc(p.title.slice(0, 30)) + "</td><td>" + esc(p.author_name) + "</td><td>" + esc(p.author_ip || "—") + "</td><td>" + (p.is_anonymous ? "✓" : "") + "</td><td>" + fmtDate(p.created_at) + "</td><td></td>";
+          tr.setAttribute("data-search", [p.id, p.space_id, p.section, p.title, p.real_author_name || p.author_name, p.author_ip].join(" ").toLowerCase());
+          tr.innerHTML = "<td>" + p.id + "</td><td>" + esc(p.space_id) + "</td><td>" + esc(p.section.split(" ")[0]) + "</td><td>" + esc(p.title.slice(0, 30)) + "</td><td>" + esc(p.real_author_name || p.author_name) + "</td><td>" + esc(p.author_ip || "—") + "</td><td>" + (p.is_anonymous ? "✓" : "") + "</td><td>" + fmtDate(p.created_at) + "</td><td></td>";
           var dc = tr.cells[8];
           var delBtn = el("button", "ghost-button admin-action-btn"); delBtn.textContent = "Delete";
           delBtn.addEventListener("click", function () {
@@ -1986,7 +1713,7 @@
         apiCall("/admin/users?status=all")
       ]).then(function (results) {
         var spaceData = results[0];
-        var allUsers = results[1].filter(function (u) { return u.role === "teacher"; });
+        var allUsers = results[1].filter(function (u) { return u.role === "mentor"; });
         while (spacesWrap.firstChild) spacesWrap.removeChild(spacesWrap.firstChild);
 
         spaceData.forEach(function (sp) {
@@ -2001,18 +1728,18 @@
           header.appendChild(typeBadge);
           row.appendChild(header);
 
-          var chipRow = el("div", "teacher-chip-row");
-          if (sp.teachers && sp.teachers.length) {
-            sp.teachers.forEach(function (t) {
-              var chip = el("span", "teacher-chip");
+          var chipRow = el("div", "mentor-chip-row");
+          if (sp.mentors && sp.mentors.length) {
+            sp.mentors.forEach(function (t) {
+              var chip = el("span", "mentor-chip");
               var chipLabel = document.createElement("span");
               chipLabel.textContent = t.name;
-              var removeBtn = el("button", "teacher-chip-remove");
+              var removeBtn = el("button", "mentor-chip-remove");
               removeBtn.type = "button";
               removeBtn.textContent = "✕";
               removeBtn.setAttribute("aria-label", "Remove " + t.name);
               removeBtn.addEventListener("click", function () {
-                apiCall("/admin/spaces/" + sp.id + "/teachers/" + t.id, { method: "DELETE" }).then(function () {
+                apiCall("/admin/spaces/" + sp.id + "/mentors/" + t.id, { method: "DELETE" }).then(function () {
                   appViewState.adminTab = "spaces"; render();
                 }).catch(function (e) { alert(e.message || "Remove failed"); });
               });
@@ -2021,23 +1748,23 @@
               chipRow.appendChild(chip);
             });
           } else {
-            var noTeachers = el("span", "muted");
-            noTeachers.textContent = "No teachers assigned";
-            chipRow.appendChild(noTeachers);
+            var noMentors = el("span", "muted");
+            noMentors.textContent = "No mentors assigned";
+            chipRow.appendChild(noMentors);
           }
           row.appendChild(chipRow);
 
-          var assignRow = el("div", "teacher-assign-row");
+          var assignRow = el("div", "mentor-assign-row");
           var sel = document.createElement("select");
           sel.className = "admin-inline-select";
-          var opt0 = document.createElement("option"); opt0.value = ""; opt0.textContent = "Select a teacher…"; sel.appendChild(opt0);
+          var opt0 = document.createElement("option"); opt0.value = ""; opt0.textContent = "Select a mentor…"; sel.appendChild(opt0);
           allUsers.forEach(function (u) {
             var opt = document.createElement("option"); opt.value = u.id; opt.textContent = u.name + " (" + u.email + ")"; sel.appendChild(opt);
           });
           var assignBtn = el("button", "primary-button small"); assignBtn.textContent = "Assign";
           assignBtn.addEventListener("click", function () {
             if (!sel.value) return;
-            apiCall("/admin/spaces/" + sp.id + "/teachers/" + sel.value, { method: "PUT" }).then(function () {
+            apiCall("/admin/spaces/" + sp.id + "/mentors/" + sel.value, { method: "PUT" }).then(function () {
               appViewState.adminTab = "spaces"; render();
             }).catch(function (e) { alert(e.message || "Assignment failed"); });
           });
@@ -2096,24 +1823,27 @@
     }).catch(function () { appViewState.adminUsers = []; });
   }
 
+  function statusLabel(status) {
+    return { pending: "Pending", approved: "Active", rejected: "Suspended" }[status] || status;
+  }
+
   function handleAdminVerify(userId, status, tr) {
     // Disable all action buttons in this row while request is in flight
-    var btns = tr.cells[6].querySelectorAll("button");
+    var btns = tr.cells[4].querySelectorAll("button");
     btns.forEach(function (b) { b.disabled = true; });
 
     apiCall("/admin/users/" + userId + "/verify", { method: "PATCH", body: { status: status } })
       .then(function () {
         // Update just this row's status cell and action cell
         var statusCls = status === "approved" ? "badge-approved" : "badge-rejected";
-        tr.cells[5].innerHTML = '<span class="verification-badge ' + statusCls + '">' + esc(status) + "</span>";
-        var actionCell = tr.cells[6];
+        tr.cells[3].innerHTML = '<span class="status-badge ' + statusCls + '">' + esc(statusLabel(status)) + "</span>";
+        var actionCell = tr.cells[4];
         while (actionCell.firstChild) actionCell.removeChild(actionCell.firstChild);
         var roleSel = tr.cells[2].querySelector("select");
-        var gradeSel = tr.cells[3].querySelector("select");
         var saveBtn = el("button", "ghost-button admin-action-btn");
         saveBtn.textContent = "Save";
         saveBtn.addEventListener("click", function () {
-          handleAdminEditUser(userId, roleSel.value, gradeSel.value, tr);
+          handleAdminEditUser(userId, roleSel.value, tr);
         });
         actionCell.appendChild(saveBtn);
         if (status !== "approved") {
@@ -2124,7 +1854,7 @@
         }
         if (status !== "rejected") {
           var rejectBtn = el("button", "ghost-button admin-action-btn");
-          rejectBtn.textContent = "Reject";
+          rejectBtn.textContent = "Suspend";
           rejectBtn.addEventListener("click", function () { handleAdminVerify(userId, "rejected", tr); });
           actionCell.appendChild(rejectBtn);
         }
@@ -2140,16 +1870,16 @@
       });
   }
 
-  function handleAdminEditUser(userId, role, grade, tr) {
-    var btns = tr.cells[6].querySelectorAll("button");
+  function handleAdminEditUser(userId, role, tr) {
+    var btns = tr.cells[4].querySelectorAll("button");
     btns.forEach(function (b) { b.disabled = true; });
 
-    apiCall("/admin/users/" + userId, { method: "PATCH", body: { role: role, grade: grade || null } })
+    apiCall("/admin/users/" + userId, { method: "PATCH", body: { role: role } })
       .then(function () {
         btns.forEach(function (b) { b.disabled = false; });
         if (appViewState.adminUsers) {
           var u = appViewState.adminUsers.filter(function (u) { return u.id === userId; })[0];
-          if (u) { u.role = role; u.grade = grade || null; }
+          if (u) u.role = role;
         }
       })
       .catch(function (e) {
@@ -2171,7 +1901,7 @@
       switch (appViewState.activeTab) {
         case "home":          renderHome(content); break;
         case "spaces":        renderSpaces(content); break;
-        case "questions":     renderQuestions(content); break;
+        case "feedback":      renderFeedback(content); break;
         case "notifications": renderNotifications(content); break;
         case "settings":      renderSettings(content); break;
         case "admin":         renderAdmin(content); break;

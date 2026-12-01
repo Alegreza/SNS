@@ -1,44 +1,41 @@
 /**
  * JWT auth middleware.
+ * The token only identifies the user. Role and account status are read from the
+ * database on every request, so suspending, demoting or deleting an account takes
+ * effect immediately.
  */
 
 const jwt = require("jsonwebtoken");
 const { jwtSecret } = require("../config");
+const { queryOne } = require("../db");
 
-function auth(req, res, next) {
+async function auth(req, res, next) {
   const header = req.headers.authorization;
   const token = header && header.startsWith("Bearer ") ? header.slice(7) : null;
-  const cookieToken = req.cookies && req.cookies.token;
-
-  const t = token || cookieToken;
-  if (!t) {
+  if (!token) {
     return res.status(401).json({ error: "No token" });
   }
 
+  let payload;
   try {
-    const payload = jwt.verify(t, jwtSecret);
-    req.userId = payload.userId;
-    req.user = payload;
-    next();
+    payload = jwt.verify(token, jwtSecret, { algorithms: ["HS256"] });
   } catch (e) {
     return res.status(401).json({ error: "Invalid token" });
   }
-}
 
-function optionalAuth(req, res, next) {
-  const header = req.headers.authorization;
-  const token = header && header.startsWith("Bearer ") ? header.slice(7) : null;
-  const cookieToken = req.cookies && req.cookies.token;
-  const t = token || cookieToken;
-
-  if (t) {
-    try {
-      const payload = jwt.verify(t, jwtSecret);
-      req.userId = payload.userId;
-      req.user = payload;
-    } catch (_) {}
+  try {
+    const user = await queryOne(
+      "SELECT id, email, name, role, verification_status FROM users WHERE id = $1",
+      [payload.userId]
+    );
+    if (!user) return res.status(401).json({ error: "Invalid token" });
+    req.userId = user.id;
+    req.user = user;
+    next();
+  } catch (e) {
+    req.log && req.log.error(e);
+    res.status(500).json({ error: "Authentication failed" });
   }
-  next();
 }
 
-module.exports = { auth, optionalAuth };
+module.exports = { auth };
