@@ -151,6 +151,8 @@
       var normalized = normalizePost(post);
       posts.unshift(normalized);
       homeFeed.unshift(normalized);
+      appViewState.justPostedId = normalized.id;
+      setTimeout(function () { appViewState.justPostedId = null; }, 800);
       return normalized;
     });
   }
@@ -235,12 +237,18 @@
     loadNotifications().then(render);
     notifPollTimer = setInterval(function () {
       if (!userState.isAuthenticated) return stopNotifPolling();
+      var before = appViewState.unreadCount;
       loadNotifications().then(function () {
         // Re-render the tab badge without full re-render
         var badge = document.querySelector(".notif-badge");
         if (badge) {
           badge.textContent = appViewState.unreadCount > 0 ? String(appViewState.unreadCount) : "";
           badge.style.display = appViewState.unreadCount > 0 ? "inline-block" : "none";
+          if (appViewState.unreadCount > before) {
+            badge.classList.remove("bump");
+            void badge.offsetWidth;
+            badge.classList.add("bump");
+          }
         }
       });
     }, 15000);
@@ -333,25 +341,25 @@
 
   var ACCENT_STORAGE_KEY = "nextfound_accent";
   var ACCENT_PRESETS = {
-    red:    { label: "Red",    light: { primary: "#e53935", hover: "#c62828", light: "#fdecea" },              dark: { primary: "#ef5350", hover: "#e57373", light: "rgba(239,83,80,0.16)" } },
-    blue:   { label: "Blue",   light: { primary: "#1565c0", hover: "#0d47a1", light: "#e3f2fd" },              dark: { primary: "#64b5f6", hover: "#90caf9", light: "rgba(100,181,246,0.18)" } },
-    green:  { label: "Green",  light: { primary: "#2e7d32", hover: "#1b5e20", light: "#e8f5e9" },              dark: { primary: "#66bb6a", hover: "#81c784", light: "rgba(102,187,106,0.18)" } },
-    purple: { label: "Purple", light: { primary: "#7c3aed", hover: "#6d28d9", light: "#f5f3ff" },              dark: { primary: "#b39ddb", hover: "#c9b6f0", light: "rgba(179,157,219,0.18)" } },
-    orange: { label: "Orange", light: { primary: "#ef6c00", hover: "#e65100", light: "#fff3e0" },              dark: { primary: "#ffb74d", hover: "#ffcc80", light: "rgba(255,183,77,0.18)" } },
-    teal:   { label: "Teal",   light: { primary: "#00897b", hover: "#00695c", light: "#e0f2f1" },              dark: { primary: "#4db6ac", hover: "#80cbc4", light: "rgba(77,182,172,0.18)" } }
+    violet: { label: "Violet", light: { primary: "#6c4dff", hover: "#4b2fd6", light: "#ece8ff" }, dark: { primary: "#8d74ff", hover: "#a793ff", light: "rgba(141,116,255,0.2)" } },
+    coral:  { label: "Coral",  light: { primary: "#e8452f", hover: "#c23420", light: "#ffe9e5" }, dark: { primary: "#ff8573", hover: "#ffa093", light: "rgba(255,133,115,0.18)" } },
+    green:  { label: "Green",  light: { primary: "#0f9d73", hover: "#0b7a55", light: "#dcf8ec" }, dark: { primary: "#4be8b5", hover: "#7ff0c9", light: "rgba(75,232,181,0.16)" } },
+    blue:   { label: "Blue",   light: { primary: "#2563eb", hover: "#1d4ed8", light: "#e3ecff" }, dark: { primary: "#6f9bff", hover: "#93b2ff", light: "rgba(111,155,255,0.2)" } },
+    ink:    { label: "Ink",    light: { primary: "#1e1b3a", hover: "#000000", light: "#ece8ff" }, dark: { primary: "#c9c4ff", hover: "#e3e0ff", light: "rgba(201,196,255,0.2)" } }
   };
 
   function getStoredAccent() {
-    try { return localStorage.getItem(ACCENT_STORAGE_KEY) || "red"; } catch (e) { return "red"; }
+    try { return localStorage.getItem(ACCENT_STORAGE_KEY) || "violet"; } catch (e) { return "violet"; }
   }
 
   function applyAccent(id) {
-    var preset = ACCENT_PRESETS[id] || ACCENT_PRESETS.red;
+    var preset = ACCENT_PRESETS[id] || ACCENT_PRESETS.violet;
     var vals = preset[isDarkActive() ? "dark" : "light"];
     var root = document.documentElement.style;
     root.setProperty("--color-primary", vals.primary);
     root.setProperty("--color-primary-hover", vals.hover);
     root.setProperty("--color-primary-light", vals.light);
+    root.setProperty("--color-on-primary", (id === "ink" && isDarkActive()) ? "#12102a" : "#ffffff");
   }
 
   function setAccent(id) {
@@ -438,8 +446,12 @@
       showFormError(f, "Please fill in all required fields.");
       return;
     }
+    if (!(f.acceptTerms && f.acceptTerms.checked)) {
+      showFormError(f, "Please confirm you are 13 or older and agree to the Terms of Service and Privacy Policy.");
+      return;
+    }
 
-    var body = { email: email, password: password, name: name, role: role };
+    var body = { email: email, password: password, name: name, role: role, acceptTerms: true };
     if (username) body.username = username;
 
     apiCall("/auth/signup", { method: "POST", body: body })
@@ -517,8 +529,12 @@
       showFormError(f, "Please choose a role.");
       return;
     }
+    if (!(f.acceptTerms && f.acceptTerms.checked)) {
+      showFormError(f, "Please confirm you are 13 or older and agree to the Terms of Service and Privacy Policy.");
+      return;
+    }
 
-    var body = { id_token: pending.token, name: pending.name || "", role: role };
+    var body = { id_token: pending.token, name: pending.name || "", role: role, acceptTerms: true };
     if (username) body.username = username;
 
     apiCall("/auth/google", { method: "POST", body: body })
@@ -631,7 +647,7 @@
     var commentList = appViewState.commentsByPost[post.id] || [];
     var expanded = !!appViewState.expandedComments[post.id];
 
-    var article = el("article", "post-card" + (post.isAnonymous ? " is-anonymous" : ""));
+    var article = el("article", "post-card" + (post.isAnonymous ? " is-anonymous" : "") + (post.id === appViewState.justPostedId ? " pop-in" : ""));
 
     // Top row: badge + title + comment count
     var row = el("div", "post-card-row");
@@ -683,6 +699,8 @@
     toggleBtn.textContent = commentList.length + " comment" + (commentList.length !== 1 ? "s" : "") + (expanded ? " ▲" : " ▼");
     toggleBtn.addEventListener("click", function () {
       appViewState.expandedComments[post.id] = !appViewState.expandedComments[post.id];
+      appViewState.justExpanded = appViewState.expandedComments[post.id] ? post.id : null;
+      setTimeout(function () { appViewState.justExpanded = null; }, 800);
       if (appViewState.expandedComments[post.id] && !appViewState.commentsByPost[post.id]) {
         loadComments(post.id).then(render);
         return;
@@ -692,7 +710,7 @@
     commentArea.appendChild(toggleBtn);
 
     if (expanded) {
-      var commentSection = el("div", "comment-section");
+      var commentSection = el("div", "comment-section" + (appViewState.justExpanded === post.id ? " expanding" : ""));
 
       if (commentList.length > 0) {
         commentList.forEach(function (c) {
@@ -789,12 +807,14 @@
     var nav = el("nav", "top-navbar");
 
     var logo = el("div", "navbar-logo");
-    logo.innerHTML = "NEXTFOUND<span>Idea Board</span>";
+    logo.innerHTML = '<span class="logo-mark" aria-hidden="true"></span><span class="logo-word">NEXTFOUND</span>';
     logo.addEventListener("click", function () { setActiveTab("home"); });
     nav.appendChild(logo);
 
     if (userState.isAuthenticated) {
       var tabsEl = el("div", "navbar-tabs");
+      tabsEl.setAttribute("data-slide", "nav");
+      tabsEl.appendChild(el("span", "tab-indicator"));
       var tabs = [
         { id: "home", label: "Home" },
         { id: "spaces", label: "Boards" },
@@ -832,7 +852,6 @@
       var userInfo = el("span", "navbar-user");
       userInfo.textContent = userState.name + " · " + roleLabel;
       var logoutBtn = el("button", "ghost-button small");
-      logoutBtn.style.cssText = "color:#fff;border-color:rgba(255,255,255,0.4);";
       logoutBtn.textContent = "Sign out";
       logoutBtn.addEventListener("click", handleLogoutClick);
       right.appendChild(userInfo);
@@ -873,6 +892,7 @@
       '<div class="form-field"><label>Email</label><input type="text" value="' + esc(pending.email) + '" readonly disabled /></div>' +
       '<div class="form-field"><label for="username">Username (optional)</label><input id="username" name="username" type="text" placeholder="Login with email or username" /></div>' +
       '<div class="form-field"><label for="role">Role</label><select id="role" name="role" required><option value="">Select</option><option value="member">Member</option><option value="mentor">Mentor</option></select></div>' +
+      '<label class="checkbox-inline terms-check"><input type="checkbox" name="acceptTerms" /> <span>I am 13 or older and agree to the <a href="/terms" target="_blank" rel="noopener">Terms of Service</a> and <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>.</span></label>' +
       '<p class="privacy-note">Your IP address is saved with each post and comment. Admins can see it, along with who wrote anonymous items.</p>' +
       '<div class="form-actions"><button type="submit" class="primary-button">Continue</button><button type="button" class="ghost-button" id="complete-back-btn">Use different account</button></div>';
     form.addEventListener("submit", submitHandler);
@@ -890,13 +910,22 @@
     var page = el("div", "auth-page");
     var brand = el("div", "auth-brand");
     brand.innerHTML =
-      '<div class="auth-brand-logo">NEXTFOUND</div>' +
-      '<p class="auth-brand-tagline">Pitch business ideas, get honest feedback, and find the next thing worth building.</p>' +
-      '<div class="auth-brand-features">' +
-        '<div class="auth-brand-feature"><span class="auth-brand-feature-dot"></span>Boards by industry, theme and community</div>' +
-        '<div class="auth-brand-feature"><span class="auth-brand-feature-dot"></span>Idea pitches, feedback and anonymous ideas</div>' +
-        '<div class="auth-brand-feature"><span class="auth-brand-feature-dot"></span>Comments and notifications on your proposals</div>' +
+      '<h1 class="auth-headline"><span>Pitch it.</span> <span>Pressure-test it.</span> <span>Build it.</span></h1>' +
+      '<p class="auth-brand-tagline">Post a business idea, get straight answers from people who would actually use it, and watch it get sharper.</p>' +
+      '<svg class="auth-squiggle" viewBox="0 0 150 28" aria-hidden="true"><path d="M3 14 C17 -4 33 32 49 14 C65 -4 81 -4 97 14 C113 32 129 32 145 14" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round"/></svg>' +
+      '<div class="idea-bubbles" aria-hidden="true">' +
+        '<div class="idea-bubble" style="--x:0px;--y:30px;--w:310px;--depth:14"><div class="idea-bubble-inner" style="--rot:-3deg;--dur:7s"><strong>A tool library on every street?</strong><span class="idea-bubble-chip" style="--chip:var(--color-mint)">Idea Pitches</span></div></div>' +
+        '<div class="idea-bubble" style="--x:340px;--y:0px;--w:290px;--depth:-10"><div class="idea-bubble-inner" style="--rot:2.5deg;--dur:8.5s;--delay:-2s"><strong>Resume reviews from retired hiring managers</strong><span class="idea-bubble-chip" style="--chip:var(--color-coral)">Anonymous Ideas</span></div></div>' +
+        '<div class="idea-bubble" style="--x:130px;--y:160px;--w:330px;--depth:20"><div class="idea-bubble-inner" style="--rot:-1.5deg;--dur:6.5s;--delay:-4s"><strong>Would you pay for a plant-sitter app?</strong><span class="idea-bubble-chip" style="--chip:var(--color-primary)">Feedback &amp; Questions</span></div></div>' +
+        '<span class="spark" style="left:520px;top:190px"></span>' +
       '</div>';
+    if (window.matchMedia && window.matchMedia("(pointer: fine)").matches && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      page.addEventListener("mousemove", function (ev) {
+        var r = page.getBoundingClientRect();
+        brand.style.setProperty("--mx", (((ev.clientX - r.left) / r.width - 0.5) * 2).toFixed(3));
+        brand.style.setProperty("--my", (((ev.clientY - r.top) / r.height - 0.5) * 2).toFixed(3));
+      });
+    }
     page.appendChild(brand);
 
     var formPanel = el("div", "auth-form-panel");
@@ -1010,6 +1039,7 @@
         '<div class="form-field"><label>Password</label><input name="password" type="password" minlength="8" maxlength="72" placeholder="At least 8 characters" required /></div>' +
         '<div class="form-field"><label>Name</label><input name="name" maxlength="60" required /></div>' +
         '<div class="form-field"><label>Role</label><select name="role" required><option value="">Select</option><option value="member">Member</option><option value="mentor">Mentor</option></select></div>' +
+        '<label class="checkbox-inline terms-check"><input type="checkbox" name="acceptTerms" /> <span>I am 13 or older and agree to the <a href="/terms" target="_blank" rel="noopener">Terms of Service</a> and <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>.</span></label>' +
         '<p class="privacy-note">Your IP address is saved with each post and comment. Admins can see it, along with who wrote anonymous items.</p>' +
         '<div class="form-actions"><button type="submit" class="primary-button">Sign up</button></div>';
       signupForm.addEventListener("submit", handleSignupSubmit);
@@ -1129,6 +1159,8 @@
     } else {
       // Section tabs
       var st = el("div", "section-tabs");
+      st.setAttribute("data-slide", "sections");
+      st.appendChild(el("span", "tab-indicator"));
       activeSpace.sections.forEach(function (section) {
         var btn = el("button", "section-tab" + (section === appViewState.activeSection ? " active" : ""));
         btn.textContent = section + (isMembersOnlySection(section) ? " 🔒" : "");
@@ -1888,9 +1920,57 @@
       });
   }
 
+  // The page is rebuilt on every render, so a CSS transition has nothing to animate
+  // from. Remember where each indicator was and slide it from there to its new tab.
+  var indicatorMemory = {};
+  function slideIndicators() {
+    var groups = appRoot.querySelectorAll("[data-slide]");
+    Array.prototype.forEach.call(groups, function (group) {
+      var key = group.getAttribute("data-slide");
+      var ind = group.querySelector(".tab-indicator");
+      var active = group.querySelector(".active");
+      if (!ind || !active) return;
+      var target = { x: active.offsetLeft, w: active.offsetWidth };
+      var prev = indicatorMemory[key];
+      function place(p) { ind.style.width = p.w + "px"; ind.style.transform = "translateX(" + p.x + "px)"; }
+      ind.classList.remove("is-animated");
+      place(prev || target);
+      if (prev && (prev.x !== target.x || prev.w !== target.w)) {
+        void ind.offsetWidth; // commit the starting position before animating
+        ind.classList.add("is-animated");
+        place(target);
+      }
+      indicatorMemory[key] = target;
+    });
+  }
+  function resetIndicators() { indicatorMemory = {}; slideIndicators(); }
+  window.addEventListener("resize", resetIndicators);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(resetIndicators);
+
+  function renderAmbient() {
+    var amb = el("div", "ambient");
+    amb.setAttribute("aria-hidden", "true");
+    ["a1", "a2", "a3", "a4"].forEach(function (c) { amb.appendChild(el("span", c)); });
+    return amb;
+  }
+
+  function renderFooter(container) {
+    var foot = el("footer", "site-footer");
+    foot.innerHTML =
+      '<svg viewBox="0 0 1440 64" preserveAspectRatio="none" aria-hidden="true"><path d="M0 34 C180 4 360 66 540 36 C720 4 900 6 1080 38 C1260 70 1320 64 1440 30 L1440 64 L0 64 Z" fill="currentColor"/></svg>' +
+      '<div class="site-footer-body">' +
+        '<nav class="site-footer-links" aria-label="Legal">' +
+          '<a href="/terms">Terms of Service</a><a href="/privacy">Privacy Policy</a><a href="/cookies">Cookies</a>' +
+        '</nav>' +
+        '<span class="site-footer-copy">\u00A9 ' + new Date().getFullYear() + ' NEXTFOUND</span>' +
+      '</div>';
+    container.appendChild(foot);
+  }
+
   function render() {
     clearRoot();
-    var page = el("div");
+    appRoot.appendChild(renderAmbient());
+    var page = el("div", "page");
 
     if (!userState.isAuthenticated) {
       renderNavbar(page);
@@ -1909,7 +1989,9 @@
       }
       page.appendChild(content);
     }
+    renderFooter(page);
     appRoot.appendChild(page);
+    slideIndicators();
   }
 
   applyAccent(getStoredAccent());

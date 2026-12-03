@@ -222,6 +222,9 @@ async function initDb() {
   // post_template: admin-editable default post content for this board's composer.
   // NULL means no template configured — the composer shows no "Use Template" button.
   await pool.query(`ALTER TABLE spaces ADD COLUMN IF NOT EXISTS post_template TEXT`);
+  // terms_accepted_at: when the person agreed to the Terms and Privacy Policy at signup.
+  // NULL for accounts created before the terms existed.
+  await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS terms_accepted_at TIMESTAMPTZ`);
 
   // archived: hidden from the whole site without deleting its posts.
   await pool.query(`ALTER TABLE spaces ADD COLUMN IF NOT EXISTS archived BOOLEAN NOT NULL DEFAULT FALSE`);

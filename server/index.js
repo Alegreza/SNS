@@ -103,7 +103,7 @@ app.use("/api", makeLimiter(1000));
 // Password guessing: only failed attempts count.
 app.use(["/api/auth/login", "/api/auth/google"], makeLimiter(20, { skipSuccessfulRequests: true }));
 // Mass account creation.
-app.use("/api/auth/signup", makeLimiter(10));
+app.use("/api/auth/signup", makeLimiter(20));
 
 // API routes
 app.use("/api/auth", authRoutes);
@@ -120,6 +120,12 @@ app.get("/api/health", (_, res) => res.json({ ok: true }));
 const projectRoot = path.join(__dirname, "..");
 const indexFile = path.join(projectRoot, "index.html");
 app.use("/src", express.static(path.join(projectRoot, "src"), { dotfiles: "ignore", index: false }));
+
+// Legal pages are plain HTML files in /legal, served at short URLs.
+const legalPages = { "/terms": "terms.html", "/privacy": "privacy.html", "/cookies": "cookies.html" };
+app.get(Object.keys(legalPages).flatMap((p) => [p, p + "/"]), (req, res) => {
+  res.sendFile(path.join(projectRoot, "legal", legalPages[req.path.replace(/\/$/, "")]));
+});
 
 // SPA fallback: serve index.html for page routes. Unknown API and asset paths are 404.
 app.get("*", (req, res) => {

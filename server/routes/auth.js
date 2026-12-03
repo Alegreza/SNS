@@ -36,7 +36,7 @@ function userResponse(user) {
 // --- Sign up (email) ---
 router.post("/signup", async (req, res) => {
   try {
-    const { password, role } = req.body;
+    const { password, role, acceptTerms } = req.body;
     const email = String(req.body.email || "").trim().toLowerCase();
     const name = String(req.body.name || "").trim();
     const usernameVal = String(req.body.username || "").trim() || null;
@@ -46,6 +46,9 @@ router.post("/signup", async (req, res) => {
     }
     if (!SELF_SIGNUP_ROLES.includes(role)) {
       return res.status(400).json({ error: "Invalid role" });
+    }
+    if (acceptTerms !== true) {
+      return res.status(400).json({ error: "You must be 13 or older and agree to the Terms of Service and Privacy Policy" });
     }
     if (email.length > LIMITS.email || !EMAIL_PATTERN.test(email)) {
       return res.status(400).json({ error: "Enter a valid email address" });
@@ -71,8 +74,8 @@ router.post("/signup", async (req, res) => {
     const hash = await bcrypt.hash(password, 10);
 
     const result = await pool.query(
-      `INSERT INTO users (email, username, name, password_hash, role)
-       VALUES ($1, $2, $3, $4, $5) RETURNING *`,
+      `INSERT INTO users (email, username, name, password_hash, role, terms_accepted_at)
+       VALUES ($1, $2, $3, $4, $5, NOW()) RETURNING *`,
       [email, usernameVal, name, hash, role]
     );
     const user = result.rows[0];
@@ -121,7 +124,7 @@ router.post("/login", async (req, res) => {
 // --- Sign up / Link (Google) ---
 router.post("/google", async (req, res) => {
   try {
-    const { id_token, name, username, role } = req.body || {};
+    const { id_token, name, username, role, acceptTerms } = req.body || {};
 
     if (!id_token) return res.status(400).json({ error: "id_token required" });
     if (!config.googleClientId) return res.status(503).json({ error: "Google sign-in not configured" });
@@ -162,6 +165,9 @@ router.post("/google", async (req, res) => {
     if (!SELF_SIGNUP_ROLES.includes(role)) {
       return res.status(400).json({ error: "Invalid role" });
     }
+    if (acceptTerms !== true) {
+      return res.status(400).json({ error: "You must be 13 or older and agree to the Terms of Service and Privacy Policy" });
+    }
 
     const usernameVal = username ? String(username).trim() : null;
     if (usernameVal && !USERNAME_PATTERN.test(usernameVal)) {
@@ -173,8 +179,8 @@ router.post("/google", async (req, res) => {
     }
 
     const result = await pool.query(
-      `INSERT INTO users (email, username, name, role)
-       VALUES ($1, $2, $3, $4) RETURNING *`,
+      `INSERT INTO users (email, username, name, role, terms_accepted_at)
+       VALUES ($1, $2, $3, $4, NOW()) RETURNING *`,
       [email, usernameVal || null, String(name || payload.name || "User").trim().slice(0, LIMITS.name), role]
     );
     user = result.rows[0];

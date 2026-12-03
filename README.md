@@ -55,7 +55,8 @@ The database is PostgreSQL on Supabase, not the Render database declared in `ren
 │   ├── sanitize.js      # Server-side content sanitization (DOMPurify)
 │   ├── routes/          # auth, posts, comments, admin, notifications
 │   └── middleware/      # auth, adminAuth, activeUser
-├── src/                 # Frontend (app.js, styles.css, theme-init.js, config files)
+├── legal/               # Terms of Service, Privacy Policy and Cookies pages (static HTML)
+├── src/                 # Frontend (app.js, styles.css, theme-init.js, favicon, config files)
 ├── index.html
 └── render.yaml
 ```

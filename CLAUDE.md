@@ -31,6 +31,18 @@ The live domain is still `cksns.live`. It remains in the CORS allowlist (`server
 - **Anonymous reveal**: only admins see the real author and IP. `author_ip` is PII and must never reach other users.
 - **Signup roles** must stay limited to `member` and `mentor` (`SELF_SIGNUP_ROLES`). The DB constraint also allows `admin`.
 
+## Design
+
+- Concept: ideas are speech bubbles. Soft curves, pills and one asymmetric corner instead of hard rules. The Figma file "NEXTFOUND – Idea Board Design" holds the screens and a Motion spec.
+- Colors are custom properties in `src/styles.css` (`:root`, plus dark mode). Violet is the default accent; the picker in Settings overrides `--color-primary` and friends on `<html>`. Never hard-code hex colors in components.
+- Fonts: Bricolage Grotesque (headings) and Figtree (body), loaded from Google Fonts. Both hosts are allowed by the CSP.
+- Motion: one orchestrated moment on the login screen (drifting blobs, floating idea bubbles that lean toward the cursor). Elsewhere motion answers an action: the tab pill slides (`slideIndicators()` in `app.js`), buttons squash, new posts pop in, replies expand, the notification badge bumps. `prefers-reduced-motion: reduce` turns it all off.
+- The page is rebuilt on every `render()`, so CSS transitions between states do not run. Animate across renders with remembered state, as `slideIndicators()` does.
+
+## Legal pages
+
+`legal/terms.html`, `legal/privacy.html` and `legal/cookies.html` are static pages served at `/terms`, `/privacy` and `/cookies`. They describe what the app really does (IP storage, admin visibility of anonymous authors, Render, Supabase, Google, browser storage). Update them whenever that changes, and change the "Last updated" date. Signup requires `acceptTerms: true` and stores `users.terms_accepted_at`. The contact address is in the three pages.
+
 ## Security Rules (keep these true)
 
 - Only `index.html` and `src/` are served. Never serve the repository root.
@@ -39,7 +51,7 @@ The live domain is still `cksns.live`. It remains in the CORS allowlist (`server
 - Send posts and comments through `publicView` / `adminView` (`server/visibility.js`). Only admins receive IPs or real authors.
 - Write routes use `activeUser`. Validate input with the limits in `server/validate.js`.
 - Visitor IPs come from `getClientIp` (`server/clientIp.js`), which trusts `CF-Connecting-IP` in production because Render sits behind Cloudflare.
-- Rate limits (`server/index.js`): 1000 API requests, 20 failed logins and 10 signups per IP per 15 minutes.
+- Rate limits (`server/index.js`): 1000 API requests, 20 failed logins and 20 signups per IP per 15 minutes.
 - Google sign-in does not auto-link to an account that has a password.
 - The default `admin` / `admin` account is allowed, including in production, by owner decision (2026-12-01). A startup warning remains. `ADMIN_PASSWORD` overrides it when a new admin is created.
 - Row level security is enabled on app tables so Supabase's Data API cannot access them. New tables must be added to `lockDownDataApi()`.
@@ -66,7 +78,8 @@ The database is on Supabase and is shared with the earlier app. A one-time migra
 - The JWT is stored in localStorage (mitigated by the CSP and HTML stripping)
 - The database connection does not verify the server TLS certificate (`server/db.js`)
 - Rate limit counters are in memory and reset on restart
-- No terms of service, privacy policy or idea ownership policy
+- The Terms and Privacy Policy in `legal/` are plain-language drafts and have not had a legal review
+- Accounts from the earlier site have no `terms_accepted_at` (they never saw the new terms)
 
 ## GPT Collaboration
 
